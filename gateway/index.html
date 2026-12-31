@@ -78,7 +78,7 @@
 
 <!-- ============ 登录页 ============ -->
 <div class="login-card" id="loginView">
-  <h1>迪莫热泵控制台 <span class="ver">v1.13.0</span></h1>
+  <h1>迪莫热泵控制台 <span class="ver">v1.14.0</span></h1>
   <div class="sub">请登录后使用</div>
   <input id="userInput" type="text" placeholder="账号" autocomplete="username">
   <input id="passInput" type="password" placeholder="密码" autocomplete="current-password">
@@ -89,7 +89,7 @@
 <!-- ============ 主界面 ============ -->
 <div class="wrap hidden" id="mainView">
   <div class="topbar">
-    <h1>迪莫热泵控制台 <span class="ver">v1.13.0</span></h1>
+    <h1>迪莫热泵控制台 <span class="ver">v1.14.0</span></h1>
     <button class="btn btn-sm btn-danger" onclick="logout()">退出登录</button>
   </div>
   <div class="sub" id="conn">连接中…</div>
@@ -149,6 +149,16 @@
       <div class="power">
         <button class="btn btn-on" id="btnOn" onclick="powerOn()" disabled>开机</button>
         <button class="btn btn-off" onclick="ctrl(0)">关机</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="label" style="margin-bottom:6px">调温 / 静音</div>
+      <div class="muted" id="adjHint" style="margin-bottom:10px">开机且处于制冷/制热模式下可临时调温；静音关闭蜂鸣器</div>
+      <div class="form-row">
+        <select id="adjTemp" disabled></select>
+        <button class="btn btn-accent btn-sm" id="btnAdjust" onclick="applyTemp()" disabled>调整水温</button>
+        <button class="btn btn-sm" id="btnMute" onclick="toggleMute()">静音</button>
       </div>
     </div>
 
@@ -352,7 +362,7 @@ DNS2：192.168.1.100（网关机，兜底）</div>
       <table class="doc-table">
         <thead><tr><th>页面</th><th>用途</th></tr></thead>
         <tbody>
-          <tr><td>设备控制</td><td>开关机、制冷/制热模式、设定水温、查看水温、定时任务</td></tr>
+          <tr><td>设备控制</td><td>开关机、制冷/制热模式、设定水温、手动调温、静音开关、查看水温、定时任务</td></tr>
           <tr><td>主机运行参数</td><td>设备上电初始化时上报的主机参数（频率、温度、电流、电压等）</td></tr>
           <tr><td>系统监控</td><td>温度趋势曲线、功率曲线、压缩机/水泵启停记录</td></tr>
           <tr><td>设备配网</td><td>扫描 WiFi 热点、一键给温控器配网</td></tr>
@@ -604,6 +614,7 @@ async function refresh(){
       cells.push('<div class="temp-box" style="padding:8px"><div class="t" style="font-size:14px" title="原始值 '+raw+'">'+disp+'</div><div class="n">'+m.name+'</div></div>');
     }
     hpBox.innerHTML = cells.length ? cells.join('') : '<div class="muted" style="grid-column:1/-1">param1-35: 未上报（设备上电初始化时上报一次）</div>';
+    updateAdjustUI();   // 调温/静音按钮可用性与状态
     document.getElementById('conn').textContent = '已连接 · 最后上行 ' + (dev.last_seen||'--');
   } catch(e) {
     document.getElementById('conn').textContent = '连接失败，重试中…';
@@ -672,6 +683,80 @@ async function powerOn(){
   body[code] = temp;
   await apiFetch('/api/devices/'+MAC+'/control', {method:'POST', headers:{'Content-Type':'application/json'},
     body: JSON.stringify(body)});
+  refresh();
+}
+
+// ---- 调温：开机 + 制冷/制热 下立即设定水温 ----
+let adjShownMode = null;   // 上次渲染 adjTemp 选项时的模式（模式没变就不重建，避免打断选择）
+
+function adjState(){
+  const st = (dev && dev.state) || {};
+  const mode = st.mode;
+  const ok = st.onoff === 1 && (mode === 1 || mode === 2);
+  const cur = (mode === 1) ? st.temp_air : st.temp_air2;
+  return {ok, mode, cur};
+}
+
+function fillAdjTemp(){
+  const {mode, cur} = adjState();
+  const sel = document.getElementById('adjTemp');
+  const r = tempRange(mode);
+  const curInt = (cur != null && cur >= r[0] && cur <= r[1]) ? Math.round(cur) : defaultTemp(mode);
+  let html = '';
+  for(let t = r[0]; t <= r[1]; t++){
+    html += '<option value="'+t+'"'+(t===curInt?' selected':'')+'>'+t+'℃</option>';
+  }
+  sel.innerHTML = html;
+  adjShownMode = mode;
+}
+
+function updateAdjustUI(){
+  const st = (dev && dev.state) || {};
+  const {ok, mode} = adjState();
+  const sel = document.getElementById('adjTemp');
+  const btn = document.getElementById('btnAdjust');
+  const hint = document.getElementById('adjHint');
+  if(ok){
+    if(adjShownMode !== mode) fillAdjTemp();   // 模式变了重建；否则保留用户选择
+    sel.disabled = false;
+    btn.disabled = false;
+    btn.style.opacity = '1';
+    hint.textContent = (mode === 1 ? '当前制冷，设定范围 7～24℃' : '当前制热，设定范围 25～55℃')
+      + '（水温，非环境温度）';
+  } else {
+    sel.innerHTML = '<option value="">--</option>';
+    sel.disabled = true;
+    btn.disabled = true;
+    btn.style.opacity = '0.5';
+    adjShownMode = null;
+    hint.textContent = '设备未开机或模式不支持（仅制冷/制热可调温）';
+  }
+  // 静音按钮：functionadd bit4(值16)
+  const muted = ((st.functionadd || 0) & 16) !== 0;
+  const mb = document.getElementById('btnMute');
+  mb.textContent = muted ? '取消静音' : '静音';
+  mb.style.background = muted ? 'var(--on)' : '#33415a';
+}
+
+async function applyTemp(){
+  const {ok, mode} = adjState();
+  if(!ok){ return; }
+  const t = parseInt(document.getElementById('adjTemp').value);
+  if(!t){ return; }
+  const body = {};
+  body[mode === 1 ? 'temp_air' : 'temp_air2'] = t;
+  await apiFetch('/api/devices/'+MAC+'/control', {method:'POST', headers:{'Content-Type':'application/json'},
+    body: JSON.stringify(body)});
+  refresh();
+}
+
+async function toggleMute(){
+  const st = (dev && dev.state) || {};
+  if(st.onoff !== 1){ alert('设备未开机，请先开机'); return; }
+  const fa = st.functionadd || 0;
+  const next = fa ^ 16;   // 读-改-写，保留其它位
+  await apiFetch('/api/devices/'+MAC+'/control', {method:'POST', headers:{'Content-Type':'application/json'},
+    body: JSON.stringify({functionadd: next})});
   refresh();
 }
 
