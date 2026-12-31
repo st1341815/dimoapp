@@ -10,7 +10,7 @@
 
 | 内容 | 位置 |
 |------|------|
-| Android 客户端 APK | [Releases](https://github.com/st1341815/dimoapp/releases/latest) — `dimo-app-v1.0.10.apk` |
+| Android 客户端 APK | [Releases](https://github.com/st1341815/dimoapp/releases/latest) — `dimo-app-v1.0.14.apk` |
 | 网关源码 | 本仓库 `gateway/` |
 | 客户端源码 | 本仓库 `android-app/` |
 
@@ -123,7 +123,7 @@
 | `mode` | `1` 制冷 / `2` 制热（设备只支持这两种） |
 | `temp_air` | 制冷设定水温，范围 7–24 ℃ |
 | `temp_air2` | 制热设定水温，范围 25–55 ℃ |
-| `functionadd` | 附加功能位（下发 `0` 会触发设备回报完整运行状态） |
+| `functionadd` | 附加功能位掩码；**静音位 = 16**（0x10）。下发 16 开静音、0 取消；旧 App 发的 2 会被网关自动翻译成 16 |
 
 > `dmodel` 是参数表里的恒 0 配置字段，不是运行模式，不要当控制字段下发。
 > `temp_set` / `temp_water` 下发不改变制冷温度，暂不可用。
@@ -172,7 +172,7 @@ Web 控制台：<http://网关IP:8610>，默认账号 `admin`，密码由 `DIMO_
 
 纯 Java 写的轻量客户端，不依赖任何第三方库，直接用 SDK 命令行工具打包（见 `build.sh`）。
 
-功能：局域网直连网关、设备开关/模式/温度控制、实时温度曲线、运行记录、定时任务。
+功能：局域网直连网关、设备开关/模式/温度控制、实时温度曲线、运行记录、定时任务、手动调温、静音（蜂鸣器）开关。
 
 ### 构建
 

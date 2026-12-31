@@ -327,8 +327,16 @@ def _on_message(client, userdata, msg):
     print(f"[gw] 其它上行 {mac} {method} {raw[:200]}", flush=True)
 
 
+# 静音位适配：原厂 App 下发 functionadd=2 表示「开静音」，但本机固件实测静音位是 16
+# （下发 2 设备忽略、回报仍为 0；下发 16 立即回报 16；下发 0 取消静音）。
+# 协议翻译放在下行最后一步，App 侧保持原厂报文不变。
+FUNCTIONADD_DOWN_MAP = {2: 16}
+
+
 def _send(mac, params):
     params = {k: norm_val(k, v) for k, v in params.items()}  # 下发前归一化类型
+    if "functionadd" in params:                              # 静音位翻译（2 → 16）
+        params["functionadd"] = FUNCTIONADD_DOWN_MAP.get(params["functionadd"], params["functionadd"])
     payload = {"id": _new_id(), "version": "1.0", "method": "thing.service.post", "params": params}
     topic = TOPIC_DOWN_TMPL.format(mac=mac.upper())
     client.publish(topic, json.dumps(payload, ensure_ascii=False), qos=0)
@@ -832,8 +840,10 @@ def _refresh_loop():
                 if now - _state_refresh.get(mac, 0) < 300:
                     continue  # 5 分钟内已刷新过，避免频繁下发
                 _state_refresh[mac] = now
-                _send(mac, {"functionadd": 0})
-                print(f"[gw] 状态回填下发 {mac} functionadd=0", flush=True)
+                # 用当前已知的静音位回填（默认 0），避免把静音中的设备误取消静音
+                fa = st.get("functionadd", 0)
+                _send(mac, {"functionadd": fa})
+                print(f"[gw] 状态回填下发 {mac} functionadd={fa}", flush=True)
         except Exception as e:
             print(f"[gw] 状态回填异常 {e}", flush=True)
         time.sleep(30)

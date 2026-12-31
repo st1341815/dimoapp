@@ -48,6 +48,15 @@ public class MainActivity extends Activity {
     private TextView tvStatus, tvOnoff, tvMode, tvTempOut, tvTempIn, tvCtrlMsg;
     private Spinner spMode, spTemp;
     private Button btnOn;
+    private Button btnAdjustTemp;
+    private Button btnMute;
+    // 设备实时状态（调温按钮可用性 + 当前设定温度）
+    private int devOnoff = -1;      // 1=开机 0=关机 -1=未知
+    private int devMode = -1;       // 1=制冷 2=制热
+    private double devTempAir = Double.NaN;   // 制冷设定 temp_air
+    private double devTempAir2 = Double.NaN;  // 制热设定 temp_air2
+    private double devTempOut = Double.NaN;   // 出水温度（旋钮上方小字用）
+    private int devFunctionAdd = 0;           // 附加功能位掩码；bit4(值16)=静音
 
     // 定时任务
     private Spinner spSchedAction, spSchedMode, spSchedTemp;
@@ -152,6 +161,8 @@ public class MainActivity extends Activity {
         spMode = findViewById(R.id.spMode);
         spTemp = findViewById(R.id.spTemp);
         btnOn = findViewById(R.id.btnOn);
+        btnAdjustTemp = findViewById(R.id.btnAdjustTemp);
+        btnMute = findViewById(R.id.btnMute);
 
         spSchedAction = findViewById(R.id.spSchedAction);
         etSchedTime = findViewById(R.id.etSchedTime);
@@ -193,6 +204,8 @@ public class MainActivity extends Activity {
         tabSet.setOnClickListener(v -> switchTab("set"));
 
         btnOn.setOnClickListener(v -> powerOn());
+        btnAdjustTemp.setOnClickListener(v -> openTempAdjust());
+        btnMute.setOnClickListener(v -> toggleMute());
         findViewById(R.id.btnOff).setOnClickListener(v -> control("{\"onoff\":0}"));
 
         spMode.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
@@ -239,6 +252,8 @@ public class MainActivity extends Activity {
         fillSchedActionSpinner();
         fillSchedModeSpinner();
         updatePowerState();
+        updateAdjustBtn();
+        updateMuteBtn();
     }
 
     private void initCharts() {
@@ -372,12 +387,25 @@ public class MainActivity extends Activity {
                         : hp.num("param4", Double.NaN);
                 double tIn = hp.has("temp_in") ? hp.num("temp_in", 0)
                         : hp.num("param30", Double.NaN);
+                final int onoffV = (int) Math.round(st.num("onoff", -1));
+                final int modeV = (int) Math.round(md);
+                final double tAir = st.num("temp_air", Double.NaN);
+                final double tAir2 = st.num("temp_air2", Double.NaN);
+                final int fnAdd = (int) Math.round(st.num("functionadd", 0));
                 ui.post(() -> {
                     tvStatus.setText("设备状态：" + (online ? "在线" : "离线"));
                     tvOnoff.setText(onoff);
                     tvMode.setText(mode);
                     tvTempOut.setText(fmtTemp(tOut));
                     tvTempIn.setText(fmtTemp(tIn));
+                    devOnoff = onoffV;
+                    devMode = modeV;
+                    devTempAir = tAir;
+                    devTempAir2 = tAir2;
+                    devTempOut = tOut;
+                    devFunctionAdd = fnAdd;
+                    updateAdjustBtn();
+                    updateMuteBtn();
                     updateNetBadge();
                 });
             } catch (Exception ignored) {
@@ -423,6 +451,88 @@ public class MainActivity extends Activity {
         int temp = lo + (tempPos - 1);
         String field = mode == 1 ? "temp_air" : "temp_air2";
         control("{\"onoff\":1,\"mode\":" + mode + ",\"" + field + "\":" + temp + "}");
+    }
+
+    // ---- 调温：开机 + 制冷/制热模式下手动设定水温，立即下发 ----
+
+    /** 调温按钮：未开机/模式不支持时置灰（仍可点击，点击给出提示） */
+    private void updateAdjustBtn() {
+        boolean ready = devOnoff == 1 && (devMode == 1 || devMode == 2);
+        btnAdjustTemp.setAlpha(ready ? 1.0f : 0.5f);
+        String label = "调温";
+        if (devOnoff == 1 && devMode == 1 && !Double.isNaN(devTempAir)) {
+            label = "调温 " + Math.round(devTempAir) + "℃";
+        } else if (devOnoff == 1 && devMode == 2 && !Double.isNaN(devTempAir2)) {
+            label = "调温 " + Math.round(devTempAir2) + "℃";
+        }
+        btnAdjustTemp.setText(label);
+    }
+
+    private void openTempAdjust() {
+        if (devOnoff != 1) {
+            Toast.makeText(this, "设备未开机，请先开机后再调温", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        if (devMode != 1 && devMode != 2) {
+            Toast.makeText(this, "当前模式不支持调温", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        final int mode = devMode;
+        final int lo = mode == 1 ? 7 : 25;
+        final int hi = mode == 1 ? 24 : 55;
+        final String field = mode == 1 ? "temp_air" : "temp_air2";
+        double cur = mode == 1 ? devTempAir : devTempAir2;
+        int curInt = Double.isNaN(cur) ? (lo + hi) / 2 : (int) Math.round(cur);
+        if (curInt < lo) curInt = lo;
+        if (curInt > hi) curInt = hi;
+
+        // 原厂 App 样式的圆环旋钮
+        final KnobView knob = new KnobView(this);
+        knob.setRange(lo, hi);
+        knob.setColors(mode == 1 ? 0xFF3590FF : 0xFFFFB268,
+                mode == 1 ? 0xFFD1E8FF : 0xFFFECDCD);
+        knob.setValue(curInt);
+        knob.setTopText("出水温度 " + fmtTemp(devTempOut));
+
+        int size = dp(240);
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setGravity(Gravity.CENTER_HORIZONTAL);
+        box.setPadding(dp(16), dp(12), dp(16), 0);
+        box.addView(knob, new LinearLayout.LayoutParams(size, size));
+
+        String title = mode == 1 ? "调温（制冷）" : "调温（制热）";
+        new AlertDialog.Builder(this)
+                .setTitle(title)
+                .setView(box)
+                .setPositiveButton("立即生效", (d, w) ->
+                        control("{\"" + field + "\":" + knob.getValue() + "}"))
+                .setNegativeButton("取消", null)
+                .show();
+    }
+
+    // ---- 静音：functionadd 位掩码，bit4(值 16) = 静音（实测固件，见 API-CONTRACT.md）----
+
+    private static final int MUTE_BIT = 16;
+
+    /** 静音按钮：未开机时置灰；静音中高亮为绿色 */
+    private void updateMuteBtn() {
+        boolean on = (devFunctionAdd & MUTE_BIT) != 0;
+        boolean ready = devOnoff == 1;
+        btnMute.setAlpha(ready ? 1.0f : 0.5f);
+        btnMute.setText(on ? "取消静音" : "静音");
+        btnMute.setBackgroundTintList(ColorStateList.valueOf(on ? 0xFF16A34A : 0xFF334155));
+        btnMute.setTextColor(on ? 0xFFFFFFFF : 0xFFE2E8F0);
+    }
+
+    private void toggleMute() {
+        if (devOnoff != 1) {
+            Toast.makeText(this, "设备未开机，请先开机", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        // 读-改-写，避免覆盖 functionadd 上可能存在的其它位
+        int next = devFunctionAdd ^ MUTE_BIT;
+        control("{\"functionadd\":" + next + "}");
     }
 
     // ---- 下拉适配器（深色主题下保证文字可读）----
