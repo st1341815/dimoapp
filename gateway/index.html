@@ -50,8 +50,8 @@
   /* 顶栏 + tab */
   .topbar { display:flex; align-items:center; justify-content:space-between; margin-bottom:10px; }
   .topbar h1 { margin:0; }
-  .tabs { display:flex; gap:8px; margin-bottom:16px; }
-  .tab-btn { flex:1; padding:10px; border:none; border-radius:10px; font-size:14px; font-weight:600; cursor:pointer;
+  .tabs { display:flex; gap:8px; margin-bottom:16px; flex-wrap:wrap; }
+  .tab-btn { flex:1; min-width:96px; padding:10px; border:none; border-radius:10px; font-size:14px; font-weight:600; cursor:pointer;
              background:#1a2130; color:var(--dim); }
   .tab-btn.active { background:var(--accent); color:#fff; }
   /* 使用说明文档 */
@@ -99,6 +99,7 @@
     <button class="tab-btn" id="tabParams" onclick="switchTab('params')">主机运行参数</button>
     <button class="tab-btn" id="tabMon" onclick="switchTab('mon')">系统监控</button>
     <button class="tab-btn" id="tabProvision" onclick="switchTab('provision')">设备配网</button>
+    <button class="tab-btn" id="tabNotify" onclick="switchTab('notify')">消息推送</button>
     <button class="tab-btn" id="tabHelp" onclick="switchTab('help')">使用说明</button>
   </div>
 
@@ -271,7 +272,36 @@
     </div>
   </div>
 
-  <!-- ===== 页 5：使用说明 ===== -->
+  <!-- ===== 页 5：消息推送 ===== -->
+  <div class="page hidden" id="pageNotify">
+    <div class="card">
+      <div class="row">
+        <span class="label">推送总开关（关闭后不发送任何推送消息）</span>
+        <span class="value"><input type="checkbox" id="ntEnabled" style="width:18px;height:18px;vertical-align:middle"></span>
+      </div>
+      <div class="row">
+        <span class="label">掉线判定超时（秒）：超过这么久没收到任何上报即判定离线</span>
+        <span class="value"><input id="ntTimeout" type="number" min="30" max="86400" style="width:110px"></span>
+      </div>
+      <div class="row">
+        <span class="label">同一设备两次告警的最小间隔（秒，防抖动）</span>
+        <span class="value"><input id="ntCooldown" type="number" min="0" max="86400" style="width:110px"></span>
+      </div>
+      <div class="row">
+        <span class="label">设备恢复在线时补发恢复通知</span>
+        <span class="value"><input type="checkbox" id="ntRecovery" style="width:18px;height:18px;vertical-align:middle"></span>
+      </div>
+      <div class="form-row">
+        <button class="btn btn-accent" onclick="saveNotify()">保存配置</button>
+        <button class="btn btn-sm" style="background:#334155" onclick="testNotify('')">测试已启用渠道</button>
+        <span id="ntMsg" class="muted" style="align-self:center"></span>
+      </div>
+      <div class="muted" style="margin-top:8px">配置保存在网关 <code>notify.json</code>（数据卷内），保存后立即生效，无需重启。渠道卡片下方有各自的测试按钮（需先保存）。</div>
+    </div>
+    <div id="ntChannels"></div>
+  </div>
+
+  <!-- ===== 页 6：使用说明 ===== -->
   <div class="page hidden" id="pageHelp">
     <div class="card">
       <div class="doc-h">系统简介</div>
@@ -461,14 +491,17 @@ function switchTab(name){
   document.getElementById('tabParams').classList.toggle('active', name==='params');
   document.getElementById('tabMon').classList.toggle('active', name==='mon');
   document.getElementById('tabProvision').classList.toggle('active', name==='provision');
+  document.getElementById('tabNotify').classList.toggle('active', name==='notify');
   document.getElementById('tabHelp').classList.toggle('active', name==='help');
   document.getElementById('pageCtrl').classList.toggle('hidden', name!=='ctrl');
   document.getElementById('pageParams').classList.toggle('hidden', name!=='params');
   document.getElementById('pageMon').classList.toggle('hidden', name!=='mon');
   document.getElementById('pageProvision').classList.toggle('hidden', name!=='provision');
+  document.getElementById('pageNotify').classList.toggle('hidden', name!=='notify');
   document.getElementById('pageHelp').classList.toggle('hidden', name!=='help');
   if(name==='mon') drawChart();
   if(name==='provision') scanWifi();
+  if(name==='notify') loadNotify();
 }
 
 async function scanWifi(){
@@ -1028,6 +1061,102 @@ async function loadRunlog(){
       : '<tr><td colspan="4" class="muted">暂无记录（等待设备上报启停事件）</td></tr>';
     drawRunChart();
   } catch(e){}
+}
+
+// ===== 消息推送（渠道由后端 meta 动态渲染，新增渠道前端无需改动） =====
+async function loadNotify(){
+  try{
+    const r = await apiFetch('/api/notify');
+    if(!r.ok) return;
+    renderNotify(await r.json());
+  }catch(e){}
+}
+
+function renderNotify(j){
+  const cfg = j.config || {};
+  document.getElementById('ntEnabled').checked = !!cfg.enabled;
+  document.getElementById('ntTimeout').value = cfg.offline_timeout ?? 180;
+  document.getElementById('ntCooldown').value = cfg.cooldown ?? 300;
+  document.getElementById('ntRecovery').checked = !!cfg.notify_recovery;
+  const box = document.getElementById('ntChannels');
+  box.innerHTML = '';
+  (j.meta || []).forEach(m => {
+    const cc = (cfg.channels || {})[m.name] || {enabled:false, config:{}};
+    const card = document.createElement('div');
+    card.className = 'card';
+    let h = `<div class="row"><span class="label" style="font-size:15px;font-weight:700;color:var(--fg)">${escapeHtml(m.label)}</span>
+      <span class="value"><label style="cursor:pointer"><input type="checkbox" class="nt-ch-en" data-ch="${m.name}"
+        ${cc.enabled ? 'checked' : ''} style="width:18px;height:18px;vertical-align:middle"> 启用</label></span></div>`;
+    (m.fields || []).forEach(f => {
+      const val = (cc.config || {})[f.key] ?? f.default ?? '';
+      h += `<div class="label" style="padding-top:8px">${escapeHtml(f.label)}${f.required ? ' <span style="color:#f87171">*</span>' : ''}</div>`;
+      if(f.type === 'select'){
+        h += `<select class="nt-field" data-ch="${m.name}" data-k="${f.key}" style="width:100%;margin-top:4px">` +
+          (f.options || []).map(o => `<option value="${escapeHtml(o)}"${String(o) === String(val) ? ' selected' : ''}>${escapeHtml(o)}</option>`).join('') +
+          '</select>';
+      } else {
+        const tp = (f.type === 'password') ? 'password' : (f.type === 'number' ? 'number' : 'text');
+        h += `<input class="nt-field" data-ch="${m.name}" data-k="${f.key}" type="${tp}" value="${escapeHtml(val)}"
+          placeholder="${escapeHtml(f.placeholder || '')}" style="width:100%;margin-top:4px">`;
+      }
+      if(f.help) h += `<div class="muted" style="margin-top:4px">${escapeHtml(f.help)}</div>`;
+    });
+    h += `<div class="form-row"><button class="btn btn-sm btn-accent" onclick="testNotify('${m.name}')">发送测试</button>
+      <span class="muted nt-res" data-res="${m.name}" style="align-self:center"></span></div>`;
+    card.innerHTML = h;
+    box.appendChild(card);
+    const lr = (j.last_result || {})[m.name];
+    if(lr){
+      const el = card.querySelector(`[data-res="${m.name}"]`);
+      if(el) el.textContent = (lr.ok ? '上次 ✓ ' : '上次 ✗ ') + lr.at + (lr.ok ? '' : ' ' + lr.detail);
+    }
+  });
+}
+
+function collectNotify(){
+  const patch = {
+    enabled: document.getElementById('ntEnabled').checked,
+    offline_timeout: parseInt(document.getElementById('ntTimeout').value || '180', 10),
+    cooldown: parseInt(document.getElementById('ntCooldown').value || '300', 10),
+    notify_recovery: document.getElementById('ntRecovery').checked,
+    channels: {}
+  };
+  document.querySelectorAll('.nt-ch-en').forEach(el => {
+    const n = el.dataset.ch;
+    patch.channels[n] = patch.channels[n] || {config:{}};
+    patch.channels[n].enabled = el.checked;
+  });
+  document.querySelectorAll('.nt-field').forEach(el => {
+    const n = el.dataset.ch, k = el.dataset.k;
+    patch.channels[n] = patch.channels[n] || {};
+    patch.channels[n].config = patch.channels[n].config || {};
+    patch.channels[n].config[k] = el.value;
+  });
+  return patch;
+}
+
+async function saveNotify(){
+  const msg = document.getElementById('ntMsg');
+  msg.textContent = '保存中…';
+  try{
+    const r = await apiFetch('/api/notify', {method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify(collectNotify())});
+    const j = await r.json();
+    if(j.ok){ msg.textContent = '已保存并生效'; loadNotify(); }
+    else msg.textContent = '保存失败：' + (j.error || '');
+  }catch(e){ msg.textContent = '请求失败：' + e.message; }
+}
+
+async function testNotify(ch){
+  const el = ch ? document.querySelector(`[data-res="${ch}"]`) : document.getElementById('ntMsg');
+  if(el) el.textContent = '发送中…';
+  try{
+    const r = await apiFetch('/api/notify/test', {method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify(ch ? {channel: ch} : {})});
+    const j = await r.json();
+    const txt = (j.results || []).map(x => (x.ok ? '✓ ' : '✗ ') + x.channel + (x.ok ? '' : ' ' + x.detail)).join(' | ');
+    if(el) el.textContent = (j.ok ? '已发送：' : '失败：') + (txt || j.error || '');
+  }catch(e){ if(el) el.textContent = '请求失败：' + e.message; }
 }
 
 // ---- 初始化 ----

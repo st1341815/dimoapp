@@ -46,6 +46,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import paho.mqtt.client as mqtt
 
+import notify  # 推送通知渠道（可插拔，见 notify.py）
+
 # ---- 配置（可用环境变量覆盖） ----
 PK = os.environ.get("DIMO_PK", "LWC080000")
 BROKER_HOST = os.environ.get("DIMO_BROKER_HOST", "127.0.0.1")
@@ -104,6 +106,7 @@ def _touch(mac, online=True, field="last_seen"):
     d = _get_dev(mac)
     d[field] = _now()
     d["online"] = online
+    d["last_seen_ts"] = time.time()   # 数值时间戳，离线看门狗用它算超时
 
 
 # 参数表特征字段（设备「配置参数」，dmodel 恒 0，与开关/模式状态无关）
@@ -142,6 +145,7 @@ def _merge_state(mac, params):
     d["state"]["_ts"] = _now()
     d["online"] = True
     d["last_seen"] = _now()
+    d["last_seen_ts"] = time.time()
     _publish_ha_state(mac)
     _persist()
 
@@ -152,6 +156,7 @@ def _save_params(mac, params):
     d["param_table"] = params
     d["online"] = True
     d["last_seen"] = _now()
+    d["last_seen_ts"] = time.time()
 
 
 def _decode_i16(v):
@@ -178,6 +183,7 @@ def _save_host_params(mac, params):
     hp["_ts"] = _now()
     d["online"] = True
     d["last_seen"] = _now()
+    d["last_seen_ts"] = time.time()
     print(f"[gw] 主机参数上行 {mac}: {json.dumps(decoded, ensure_ascii=False)[:220]}", flush=True)
     _publish_ha_state(mac)
     _record_history(mac, decoded)
@@ -425,6 +431,41 @@ def _device_recover_loop():
         except Exception as e:
             print(f"[gw] 设备恢复检查异常 {e}", flush=True)
         time.sleep(60)
+
+
+# ================= 离线看门狗 + 推送通知 =================
+def _offline_check_once():
+    """扫一遍设备：超时未上报 → 置离线并告警；已恢复 → 清告警状态。"""
+    cfg = notify.get_config()
+    timeout = cfg.get("offline_timeout", 180)
+    now = time.time()
+    for mac, d in list(devices.items()):
+        ts = d.get("last_seen_ts") or 0
+        if not d.get("online"):
+            continue
+        if ts and now - ts > timeout:
+            d["online"] = False
+            d["offline_at"] = _now()
+            print(f"[gw] 设备 {mac} 超时 {int(now - ts)}s 未上报 → 判定离线", flush=True)
+            notify.alert_offline(mac, ts, timeout)
+        elif notify.is_alerted(mac):
+            notify.alert_online(mac)   # 之前告过警、现在又上线了 → 清标记 + 可选恢复通知
+
+
+def _offline_watch_loop():
+    """心跳/上报超时判定离线 → 触发推送；恢复在线 → 重置告警状态。
+
+    判定：设备最后一次任意上行（心跳 / 状态 / 参数表 / 主机参数）距今超过
+    notify 配置的 offline_timeout（默认 180s）即视为掉线。
+    边沿触发：只在 online→offline 转换时推一次；掉线期间不重复；恢复后重置。
+    """
+    time.sleep(20)  # 等 MQTT 连接 + 设备首轮上报，避免刚启动误判
+    while True:
+        try:
+            _offline_check_once()
+        except Exception as e:
+            print(f"[gw] 离线检测异常 {e}", flush=True)
+        time.sleep(10)
 
 
 # ================= Home Assistant 桥接（MQTT Discovery） =================
@@ -921,6 +962,8 @@ class Handler(BaseHTTPRequestHandler):
             return _json_resp(self, obj, code)
         if path == "api/schedules":
             return _json_resp(self, schedules)
+        if path == "api/notify":   # 推送通知配置 + 渠道元信息 + 告警状态
+            return _json_resp(self, notify.public_config())
         if len(seg) == 3 and seg[0] == "api" and seg[1] == "history":
             mac = seg[2].upper()
             qs = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
@@ -1034,6 +1077,15 @@ class Handler(BaseHTTPRequestHandler):
             return _json_resp(self, {"error": "unauthorized"}, 401)
         if path == "api/logout":
             return self._do_logout()
+        if path == "api/notify":        # 保存推送配置（全局开关 / 渠道开关 / 渠道参数）
+            body = self._read_body()
+            if not isinstance(body, dict):
+                return _json_resp(self, {"error": "invalid json"}, 400)
+            return _json_resp(self, {"ok": True, "config": notify.save_config(body)})
+        if path == "api/notify/test":   # 立即发一条测试消息
+            body = self._read_body() or {}
+            ch = body.get("channel") if isinstance(body, dict) else None
+            return _json_resp(self, notify.test(ch))
         if path == "api/provision":
             code, obj = _wifi_agent("/provision", body=self._read_body() or {})
             return _json_resp(self, obj, code)
@@ -1082,12 +1134,17 @@ if __name__ == "__main__":
     client.loop_start()
     _load_schedules()
     _restore()
+    notify.init()   # 加载 notify.json 配置 + 启动推送发送线程
     threading.Thread(target=_scheduler_loop, daemon=True).start()
     threading.Thread(target=_refresh_loop, daemon=True).start()
     threading.Thread(target=_device_recover_loop, daemon=True).start()
+    threading.Thread(target=_offline_watch_loop, daemon=True).start()
     if HA_ENABLED:
         threading.Thread(target=_ha_loop, daemon=True).start()
     print(f"[gw] REST on {host}:{port}, broker {BROKER_HOST}:{BROKER_PORT}, schedules={len(schedules)}, HA={HA_ENABLED}", flush=True)
+    _ncfg = notify.get_config()
+    print(f"[gw] 推送通知 enabled={_ncfg['enabled']} timeout={_ncfg['offline_timeout']}s "
+          f"渠道={[n for n, c in _ncfg['channels'].items() if c.get('enabled')]}", flush=True)
 
     httpd = ThreadingHTTPServer((host, port), Handler)
     print(f"[gw] dimo-gateway ready", flush=True)

@@ -38,6 +38,7 @@
 | `gateway/` | 本地网关：MQTT 接管 + 协议编解码 + REST API + Web 控制台 + Docker 部署 |
 | `gateway/wifi_agent.py` | WiFi 配网 agent（nmcli 封装，供 Web 控制台一键配网） |
 | `gateway/provision_wifi.py` | 独立的 SoftAP 配网脚本（不依赖厂商 App，可单机跑） |
+| `gateway/notify.py` | 推送通知渠道（钉钉 / 飞书 / 企业微信 / 邮件 / 通用 Webhook），可插拔 |
 | `android-app/` | Android 客户端源码（纯 Java + 原生 View，无第三方依赖）+ `build.sh` 构建脚本 |
 
 ## gateway —— 本地网关
@@ -56,6 +57,63 @@
 7. **Home Assistant MQTT Discovery** — 自动注册实体，状态走 `dimo/hp/{mac}/state`，
    命令走 `dimo/hp/{mac}/set/{field}`。
 8. **设备失联自愈** — MQTT 无上行但设备 HTTP 可达时，调用 HF-LPT230 的 Web 接口重启通信模块重连。
+9. **掉线推送通知** — 设备超时未上报即推送告警，支持钉钉 / 飞书 / 企业微信 / 邮件 / 通用 Webhook。
+
+### 掉线推送（notify.py）
+
+**触发**：设备最后一次任意上行（心跳 / 状态 / 参数表 / 主机参数）距今超过
+`offline_timeout`（默认 180 秒）即判定掉线 → 推送；恢复在线时可选补发恢复通知。
+
+**消息内容**：设备标识（MAC）、状态、最后在线时间、掉线时间、判定说明（超时秒数）、网关主机名、处理建议。
+
+**抑制策略**：边沿触发（只在 online→offline 转换时推一次）；掉线期间不重复；
+恢复后清标记、下次掉线可再告警；`cooldown`（默认 300 秒）限制同一设备两次告警的最小间隔，防抖动；
+发送走独立后台队列 + 单 worker 线程，失败不影响其它渠道、不阻塞主循环。
+
+**渠道与配置项**（`notify.json`，位于数据卷 `DATA_DIR`，控制台「消息推送」页可改，保存即生效）：
+
+| 渠道 | 配置项 |
+|------|--------|
+| `dingtalk` 钉钉群机器人 | `webhook`（必填）、`secret`（加签密钥，选「加签」时填） |
+| `feishu` 飞书群机器人 | `webhook`（必填）、`secret`（签名校验密钥，可选） |
+| `wecom` 企业微信群机器人 | `webhook`（必填） |
+| `email` 邮件（SMTP） | `smtp_host`、`smtp_port`、`security`(ssl/starttls/none)、`smtp_user`、`smtp_pass`、`mail_from`、`mail_to`（逗号分隔，必填） |
+| `webhook` 通用 Webhook | `url`（必填）、`token`（可选，作 Bearer 头） |
+
+**开关**：`enabled` 是总开关，关闭后不发送任何消息（含测试）；每个渠道另有自己的 `enabled`。
+两者是「与」关系：只有总开关和渠道开关都开，该渠道才发。
+
+**配置结构**（`DATA_DIR/notify.json`）：
+
+```json
+{
+  "enabled": false,
+  "offline_timeout": 180,
+  "cooldown": 300,
+  "notify_recovery": true,
+  "channels": {
+    "dingtalk": {"enabled": false, "config": {"webhook": "", "secret": ""}},
+    "feishu":   {"enabled": false, "config": {"webhook": "", "secret": ""}},
+    "wecom":    {"enabled": false, "config": {"webhook": ""}},
+    "email":    {"enabled": false, "config": {"smtp_host": "", "smtp_port": 465,
+                  "security": "ssl", "smtp_user": "", "smtp_pass": "",
+                  "mail_from": "", "mail_to": ""}},
+    "webhook":  {"enabled": false, "config": {"url": "", "token": ""}}
+  }
+}
+```
+
+**API**（需登录）：
+
+| 方法 | 路径 | 说明 |
+|------|------|------|
+| GET | `/api/notify` | 当前配置 + 各渠道字段元信息（`meta`）+ 告警状态 |
+| POST | `/api/notify` | 局部更新配置（只传要改的字段即可），原子写盘并立即生效 |
+| POST | `/api/notify/test` | 发测试消息，`{"channel": "dingtalk"}` 或 `{}`（所有已启用渠道） |
+
+**扩展新渠道**：在 `notify.py` 里写一个 `Channel` 子类并用 `@register` 装饰，
+声明 `name` / `label` / `fields`（前端按 fields 自动渲染表单）和 `send(cfg, msg)`，
+无需改前端与路由。
 
 ### 已知可用的下行字段（真机验证，HF-LPT230）
 

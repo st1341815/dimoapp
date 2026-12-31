@@ -7,7 +7,7 @@ WORKDIR /app
 RUN apk add --no-cache mosquitto \
     && pip install --no-cache-dir paho-mqtt==2.1.0
 
-COPY gateway.py index.html ./
+COPY gateway.py notify.py index.html ./
 COPY mosquitto.conf /etc/mosquitto/mosquitto.conf
 COPY entrypoint.sh ./
 RUN chmod +x entrypoint.sh
