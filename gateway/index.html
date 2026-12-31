@@ -1,0 +1,1049 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>迪莫热泵控制台</title>
+<style>
+  :root { --bg:#0f1420; --card:#1a2130; --fg:#e8edf5; --dim:#8b96a8; --accent:#3b82f6; --on:#22c55e; --off:#64748b; }
+  * { box-sizing:border-box; margin:0; padding:0; }
+  body { background:var(--bg); color:var(--fg); font-family:-apple-system,"PingFang SC","Microsoft YaHei",sans-serif; padding:20px; }
+  .wrap { max-width:1280px; margin:0 auto; }
+  h1 { font-size:20px; margin-bottom:4px; }
+  .sub { color:var(--dim); font-size:13px; margin-bottom:20px; }
+  .card { background:var(--card); border-radius:14px; padding:18px; margin-bottom:16px; }
+  .row { display:flex; align-items:center; justify-content:space-between; padding:10px 0; }
+  .label { color:var(--dim); font-size:14px; }
+  .value { font-size:18px; font-weight:600; }
+  .status-dot { width:10px; height:10px; border-radius:50%; display:inline-block; margin-right:6px; }
+  .online { background:var(--on); } .offline { background:var(--off); }
+  .btn { border:none; border-radius:10px; padding:12px 20px; font-size:15px; font-weight:600; cursor:pointer; color:#fff; }
+  .btn-on { background:var(--on); } .btn-off { background:var(--off); }
+  .btn-sm { padding:6px 12px; font-size:13px; border-radius:8px; }
+  .btn-danger { background:#dc2626; }
+  .btn-accent { background:var(--accent); }
+  .power { display:flex; gap:10px; margin-top:14px; }
+  .power .btn { flex:1; }
+  .temps { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
+  .temp-box { background:#232c3f; border-radius:10px; padding:12px; text-align:center; }
+  .temp-box .t { font-size:22px; font-weight:700; }
+  .temp-box .n { font-size:12px; color:var(--dim); margin-top:4px; }
+  input,select { background:#232c3f; color:var(--fg); border:1px solid #33405a; border-radius:8px; padding:8px 10px; font-size:14px; }
+  .schedule-item { display:flex; align-items:center; justify-content:space-between; padding:8px 0; border-bottom:1px solid #232c3f; }
+  .schedule-item:last-child { border-bottom:none; }
+  .form-row { display:flex; gap:8px; margin-top:10px; flex-wrap:wrap; }
+  .form-row input, .form-row select { flex:1; min-width:90px; }
+  .muted { color:var(--dim); font-size:12px; }
+  .ver { font-size:12px; color:var(--dim); font-weight:400; margin-left:6px; vertical-align:middle; }
+  .run-table { width:100%; border-collapse:collapse; margin-top:10px; font-size:13px; }
+  .run-table th, .run-table td { padding:8px 10px; text-align:left; border-bottom:1px solid #232c3f; }
+  .run-table th { color:var(--dim); font-weight:600; }
+  .run-table td .dot { width:8px; height:8px; border-radius:50%; display:inline-block; margin-right:6px; }
+  .hidden { display:none; }
+  /* 登录页 */
+  .login-card { max-width:340px; margin:12vh auto 0; background:var(--card); border-radius:14px; padding:28px 24px; text-align:center; }
+  .login-card h1 { margin-bottom:6px; }
+  .login-card .sub { margin-bottom:20px; }
+  .login-card input { width:100%; margin-bottom:12px; padding:12px; font-size:15px; }
+  .login-card .btn { width:100%; }
+  #loginErr { color:#f87171; margin-top:12px; min-height:16px; }
+  /* 顶栏 + tab */
+  .topbar { display:flex; align-items:center; justify-content:space-between; margin-bottom:10px; }
+  .topbar h1 { margin:0; }
+  .tabs { display:flex; gap:8px; margin-bottom:16px; }
+  .tab-btn { flex:1; padding:10px; border:none; border-radius:10px; font-size:14px; font-weight:600; cursor:pointer;
+             background:#1a2130; color:var(--dim); }
+  .tab-btn.active { background:var(--accent); color:#fff; }
+  /* 使用说明文档 */
+  .doc-h { font-size:15px; font-weight:700; margin:16px 0 8px; }
+  .doc-h:first-child { margin-top:0; }
+  .doc-p { font-size:13px; color:var(--dim); line-height:1.7; }
+  .doc-ul { margin:8px 0 8px 18px; font-size:13px; color:var(--dim); line-height:1.8; }
+  .doc-ul li { margin:3px 0; }
+  .doc-note { background:#2a1f1f; border-left:3px solid #f59e0b; border-radius:8px; padding:10px 12px;
+              font-size:13px; color:#fca5a5; line-height:1.7; margin:10px 0; }
+  .doc-tip { background:#1a2733; border-left:3px solid var(--accent); border-radius:8px; padding:10px 12px;
+             font-size:13px; color:var(--dim); line-height:1.7; margin:10px 0; }
+  .doc-table { width:100%; border-collapse:collapse; margin:10px 0; font-size:13px; }
+  .doc-table th, .doc-table td { padding:8px 10px; text-align:left; border-bottom:1px solid #232c3f; }
+  .doc-table th { color:var(--dim); font-weight:600; }
+  .doc-code { font-family:ui-monospace,"SF Mono",Consolas,monospace; background:#0d1220; border:1px solid #232c3f;
+              border-radius:8px; padding:10px 12px; font-size:12.5px; line-height:1.8; margin:8px 0;
+              color:#cfe3ff; white-space:pre-wrap; }
+  .doc-p code, .doc-ul code, .doc-tip code { font-family:ui-monospace,"SF Mono",Consolas,monospace;
+              background:#0d1220; padding:1px 5px; border-radius:4px; font-size:12px; color:#cfe3ff; }
+</style>
+</head>
+<body>
+
+<!-- ============ 登录页 ============ -->
+<div class="login-card" id="loginView">
+  <h1>迪莫热泵控制台 <span class="ver">v1.13.0</span></h1>
+  <div class="sub">请登录后使用</div>
+  <input id="userInput" type="text" placeholder="账号" autocomplete="username">
+  <input id="passInput" type="password" placeholder="密码" autocomplete="current-password">
+  <button class="btn btn-accent" onclick="login()">登录</button>
+  <div id="loginErr"></div>
+</div>
+
+<!-- ============ 主界面 ============ -->
+<div class="wrap hidden" id="mainView">
+  <div class="topbar">
+    <h1>迪莫热泵控制台 <span class="ver">v1.13.0</span></h1>
+    <button class="btn btn-sm btn-danger" onclick="logout()">退出登录</button>
+  </div>
+  <div class="sub" id="conn">连接中…</div>
+
+  <div class="tabs">
+    <button class="tab-btn active" id="tabCtrl" onclick="switchTab('ctrl')">设备控制</button>
+    <button class="tab-btn" id="tabParams" onclick="switchTab('params')">主机运行参数</button>
+    <button class="tab-btn" id="tabMon" onclick="switchTab('mon')">系统监控</button>
+    <button class="tab-btn" id="tabProvision" onclick="switchTab('provision')">设备配网</button>
+    <button class="tab-btn" id="tabHelp" onclick="switchTab('help')">使用说明</button>
+  </div>
+
+  <!-- ===== 页 1：设备控制 ===== -->
+  <div class="page" id="pageCtrl">
+    <div class="card">
+      <div class="row">
+        <span class="label">设备状态</span>
+        <span class="value"><span class="status-dot offline" id="dot"></span><span id="onlineText">离线</span></span>
+      </div>
+      <div class="row">
+        <span class="label">开关</span>
+        <span class="value" id="onoffText">--</span>
+      </div>
+      <div class="row">
+        <span class="label">模式</span>
+        <span class="value" id="modeText">--</span>
+      </div>
+      <div class="row">
+        <span class="label">出水温度</span>
+        <span class="value" id="tempOutText">--</span>
+      </div>
+      <div class="row">
+        <span class="label">回水温度</span>
+        <span class="value" id="tempInText">--</span>
+      </div>
+      <div class="row">
+        <span class="label">水温</span>
+        <span class="value" id="tempWaterText">--</span>
+      </div>
+      <div class="row">
+        <span class="label">温度最后上报</span>
+        <span class="value" id="tempTsText" style="font-size:13px;color:var(--dim)">--</span>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="label" style="margin-bottom:6px">电源控制</div>
+      <div class="muted" style="margin-bottom:10px">设定温度为水冷机内部水温，非环境温度</div>
+      <div class="form-row">
+        <select id="modeSel" onchange="onModeChange()">
+          <option value="1">制冷</option>
+          <option value="2">制热</option>
+        </select>
+        <select id="tempSel" onchange="updatePowerState()"></select>
+      </div>
+      <div class="power">
+        <button class="btn btn-on" id="btnOn" onclick="powerOn()" disabled>开机</button>
+        <button class="btn btn-off" onclick="ctrl(0)">关机</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="label" style="margin-bottom:10px">温度读数（设定值）</div>
+      <div class="temps" id="temps">
+        <div class="temp-box"><div class="t" id="t_air">--</div><div class="n">制冷水温 temp_air</div></div>
+        <div class="temp-box"><div class="t" id="t_air2">--</div><div class="n">制热水温 temp_air2</div></div>
+        <div class="temp-box"><div class="t" id="t_water">--</div><div class="n">水温 temp_water</div></div>
+        <div class="temp-box"><div class="t" id="t_set">--</div><div class="n">设定 temp_set</div></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="label" style="margin-bottom:10px">定时任务（网关侧，断链期间失效）</div>
+      <div id="schedList"></div>
+      <div class="form-row">
+        <select id="schedAction" onchange="onSchedActionChange()"><option value="on">开机</option><option value="off">关机</option></select>
+        <input id="schedTime" type="time" value="20:00">
+        <select id="schedMode" onchange="onSchedModeChange()"><option value="2">制热</option><option value="1">制冷</option></select>
+        <select id="schedTemp"></select>
+        <input id="schedLabel" type="text" placeholder="标签(可选)">
+      </div>
+      <div class="form-row">
+        <button class="btn btn-accent btn-sm" onclick="addSched()">添加</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===== 页 2：主机运行参数 ===== -->
+  <div class="page hidden" id="pageParams">
+    <div class="card">
+      <div class="label" style="margin-bottom:10px">主机运行参数（上电初始化时上报一次）</div>
+      <div class="temps" style="grid-template-columns:repeat(4,1fr)">
+        <div class="temp-box"><div class="t" id="hp_temp_in">--</div><div class="n">进水 temp_in</div></div>
+        <div class="temp-box"><div class="t" id="hp_temp_out">--</div><div class="n">出水 temp_out</div></div>
+        <div class="temp-box"><div class="t" id="hp_temp_box">--</div><div class="n">水箱 temp_box</div></div>
+        <div class="temp-box"><div class="t" id="hp_protectfreeze">--</div><div class="n">防冻 protectfreeze</div></div>
+      </div>
+      <div class="row" style="padding:6px 0">
+        <span class="label">故障码 device_fault</span>
+        <span class="value" id="hp_fault" style="font-size:15px">--</span>
+      </div>
+      <div id="hp_params" style="display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-top:10px"></div>
+    </div>
+  </div>
+
+  <!-- ===== 页 3：系统监控 ===== -->
+  <div class="page hidden" id="pageMon">
+    <div class="card">
+      <div class="label" style="margin-bottom:10px">温度趋势</div>
+      <div class="form-row" id="monRange">
+        <button class="btn btn-sm btn-accent" data-mins="60" onclick="setRange(60)">1小时</button>
+        <button class="btn btn-sm" data-mins="360" onclick="setRange(360)">6小时</button>
+        <button class="btn btn-sm" data-mins="720" onclick="setRange(720)">12小时</button>
+        <button class="btn btn-sm" data-mins="1440" onclick="setRange(1440)">1天</button>
+        <button class="btn btn-sm" data-mins="10080" onclick="setRange(10080)">1周</button>
+        <button class="btn btn-sm" data-mins="43200" onclick="setRange(43200)">1月</button>
+      </div>
+      <canvas id="tempChart" width="560" height="300" style="width:100%;height:300px;background:#111827;border-radius:10px;margin-top:12px"></canvas>
+      <div id="monLegend" style="display:flex;flex-wrap:wrap;gap:12px;margin-top:10px"></div>
+    </div>
+
+    <div class="card">
+      <div class="label" style="margin-bottom:10px">功率曲线</div>
+      <canvas id="powerChart" width="560" height="200" style="width:100%;height:200px;background:#111827;border-radius:10px;margin-top:12px"></canvas>
+      <div style="display:flex;flex-wrap:wrap;gap:12px;margin-top:10px;font-size:12px">
+        <span style="color:#f59e0b">— 主机功率</span>
+        <span style="color:#ef4444">— 压缩机功率(估)</span>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="label" style="margin-bottom:10px">启停曲线（压缩机 / 水泵）</div>
+      <div class="form-row" id="runRange">
+        <button class="btn btn-sm" data-mins="60" onclick="setRunRange(60)">1小时</button>
+        <button class="btn btn-sm btn-accent" data-mins="360" onclick="setRunRange(360)">6小时</button>
+        <button class="btn btn-sm" data-mins="720" onclick="setRunRange(720)">12小时</button>
+        <button class="btn btn-sm" data-mins="1440" onclick="setRunRange(1440)">1天</button>
+        <button class="btn btn-sm" data-mins="10080" onclick="setRunRange(10080)">1周</button>
+        <button class="btn btn-sm" data-mins="43200" onclick="setRunRange(43200)">1月</button>
+      </div>
+      <canvas id="runChart" width="560" height="140" style="width:100%;height:140px;background:#111827;border-radius:10px;margin-top:12px"></canvas>
+      <div class="label" style="margin:16px 0 6px">启停明细</div>
+      <table class="run-table">
+        <thead><tr><th>设备</th><th>启动时间</th><th>关闭时间</th><th>持续时长</th></tr></thead>
+        <tbody id="runLogBody"></tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- ===== 页 4：设备配网 ===== -->
+  <div class="page hidden" id="pageProvision">
+    <div class="card">
+      <div class="label" style="margin-bottom:10px">WiFi 热点扫描</div>
+      <div class="form-row">
+        <button class="btn btn-accent btn-sm" onclick="scanWifi()">扫描热点</button>
+        <span id="wifiScanStatus" style="font-size:12px;color:var(--dim)"></span>
+      </div>
+      <div id="wifiApList" style="margin-top:10px;max-height:220px;overflow-y:auto;font-size:13px"></div>
+    </div>
+
+    <div class="card">
+      <div class="label" style="margin-bottom:10px">温控器配网（SoftAP）</div>
+      <div style="font-size:12px;color:var(--dim);margin-bottom:10px">
+        先让温控器进入配网模式（开热点），再扫描；选好家庭 WiFi 后点「开始配网」。
+        网关会依次：连温控器热点 → 下发 WiFi 配置 → 连回家庭 WiFi。
+      </div>
+      <div class="form-row">
+        <input id="provHomeSsid" type="text" placeholder="家庭 WiFi 名(SSID)">
+        <input id="provHomePwd" type="password" placeholder="家庭 WiFi 密码">
+      </div>
+      <div class="form-row">
+        <select id="provApSelect"><option value="">温控器热点：自动识别</option></select>
+        <input id="provApPwd" type="text" placeholder="温控器热点密码(开放则留空)">
+      </div>
+      <div class="form-row">
+        <button class="btn btn-accent" onclick="doProvision()">开始配网</button>
+      </div>
+      <div id="provResult" style="margin-top:10px;font-size:13px;white-space:pre-wrap"></div>
+    </div>
+  </div>
+
+  <!-- ===== 页 5：使用说明 ===== -->
+  <div class="page hidden" id="pageHelp">
+    <div class="card">
+      <div class="doc-h">系统简介</div>
+      <div class="doc-p">迪莫热泵本地网关：通过 MQTT 直连温控器（不依赖原厂云端 / App），提供 Web 控制台，可在局域网内完成设备控制、参数查看、运行监控与配网。</div>
+    </div>
+
+    <div class="card">
+      <div class="doc-h">网络接入方式（域名劫持 · 核心）</div>
+      <div class="doc-p">温控器固件写死了 MQTT 服务器域名 <code>iot-mqtt.dotelspt.com</code>（明文 1883 端口，不可改、不支持加密）。要让温控器连到自建网关，唯一做法是<b>在局域网 DNS 上把该域名劫持到网关所在机器</b>——温控器仍按写死的域名发起连接，实际却连到了内网网关。</div>
+
+      <div class="doc-h">① 配置网络（DNS 劫持）</div>
+      <ul class="doc-ul">
+        <li>进入路由器后台，找到「DNS 设置 → 反向代理 / 域名劫持」。</li>
+        <li>添加一条记录，把原厂域名指向网关机器 IP（示例为 192.168.1.100）：</li>
+      </ul>
+      <div class="doc-code">iot-mqtt.dotelspt.com  →  192.168.1.100</div>
+      <div class="doc-p">若路由器支持 dnsmasq 配置，等效写法：</div>
+      <div class="doc-code">address=/iot-mqtt.dotelspt.com/192.168.1.100</div>
+      <div class="doc-tip">只需劫持 <code>iot-mqtt.dotelspt.com</code> 这一个域名即可；手机 App 已改包直连，无需劫持其它域名。换服务器 / 换 IP 时，只需改这一条 DNS 指向，设备和 App 都不用重装。</div>
+
+      <div class="doc-h">⚠️ 关键：确保温控器把 DNS 查询发到路由器（DHCP 静态分配）</div>
+      <div class="doc-p">光在路由器配好上面的域名反代<b>还不够</b>——温控器向谁查询域名，由它通过 DHCP 拿到的「DNS 服务器地址」决定。如果路由器的<b>全局 DHCP 下发的是公网 DNS</b>（如 114.114.114.114），温控器会直接查公网 DNS，<b>绕过路由器反代</b>，把域名解析回原厂 IP，导致掉线（俗称「回娘家」）。</div>
+      <div class="doc-note">排查口诀：设备「掉线回娘家」＝域名被解析回了原厂 IP＝设备的 DNS 查询没有走路由器反代。</div>
+      <ul class="doc-ul">
+        <li><b>不要改路由器全局 DHCP 的 DNS</b>——那会影响网内所有设备。</li>
+        <li>正确做法：用<b>DHCP 静态分配（IP-MAC 绑定）</b>，只给温控器单独指定 DNS：</li>
+      </ul>
+      <div class="doc-code">爱快(iKuai)：网络设置 → DHCP 静态分配 → 添加
+MAC：温控器 MAC（如 34:ea:e7:be:39:ea）
+IP：固定 IP（如 192.168.1.132）
+网关：192.168.1.1
+DNS1：192.168.1.1（路由器，已配域名反代）
+DNS2：192.168.1.100（网关机，兜底）</div>
+      <div class="doc-p">其它品牌路由器同理：在「静态地址绑定 / 保留地址」里给温控器单独指定 DNS。全局 DHCP DNS 保持不动，其它设备不受影响。</div>
+      <div class="doc-tip">验证方法：删掉任何临时手段（iptables / ARP 劫持）后，抓包确认温控器<b>只连 192.168.1.100、不再出现公网 IP</b>，即代表「静态分配 + 反代」已独立生效，无需任何中间人手段。</div>
+
+      <div class="doc-h">② 连接温控面板（配网）</div>
+      <ul class="doc-ul">
+        <li><b>新装 / 更换 WiFi：</b>让温控器进入配网模式（开热点，具体按键见设备说明书），再到本控制台「设备配网」页：扫描热点 → 填家庭 WiFi 名/密码 → 开始配网。</li>
+        <li>网关会依次：连接温控器热点 → 下发 WiFi 配置 → 连回家庭 WiFi，完成后温控器即接入内网。</li>
+        <li><b>已连过网 / 掉线重连：</b>先到路由器 DHCP 客户端列表确认温控器已有 IP；若温控器已退出热点或未进配网模式，按说明书重新进入配网模式后再配网。</li>
+        <li><b>顺序要求：</b>先确保网关服务已启动、DNS 劫持已生效，再执行配网，否则配网流程可能无法走完。</li>
+      </ul>
+    </div>
+
+    <div class="card">
+      <div class="doc-h">功能页说明</div>
+      <table class="doc-table">
+        <thead><tr><th>页面</th><th>用途</th></tr></thead>
+        <tbody>
+          <tr><td>设备控制</td><td>开关机、制冷/制热模式、设定水温、查看水温、定时任务</td></tr>
+          <tr><td>主机运行参数</td><td>设备上电初始化时上报的主机参数（频率、温度、电流、电压等）</td></tr>
+          <tr><td>系统监控</td><td>温度趋势曲线、功率曲线、压缩机/水泵启停记录</td></tr>
+          <tr><td>设备配网</td><td>扫描 WiFi 热点、一键给温控器配网</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="card">
+      <div class="doc-h">快速上手</div>
+      <ul class="doc-ul">
+        <li>浏览器打开网关地址（默认端口 8610），使用账号登录。</li>
+        <li>在「设备控制」页点击开机/关机、选择模式（制冷/制热）、选择设定水温。</li>
+        <li>在「系统监控」页查看温度与功率曲线，可切换 1小时～1月 时间窗。</li>
+        <li>新装温控器或更换 WiFi 时，进入「设备配网」页完成联网。</li>
+      </ul>
+    </div>
+
+    <div class="card">
+      <div class="doc-h">注意事项</div>
+      <div class="doc-note">控制范围：制冷设定水温约 7～24℃；制热设定水温约 25～55℃；模式仅支持制冷(1)、制热(2)。超出范围设备会拒绝执行。</div>
+      <ul class="doc-ul">
+        <li>设备稳态只上报心跳与参数表，运行状态以最后一次下发为准；设备罕见的状态上报会再校准覆盖。</li>
+        <li>「主机运行参数」仅在上电/重连初始化窗口上报一次，稳态后不再更新。</li>
+        <li>历史数据采样间隔 60 秒，长期保存在网关本地，重启或升级不丢失。</li>
+        <li>功率为估算值：主机功率按功率因数 0.95、压缩机按主机功率约 90% 近似，仅供参考。</li>
+        <li>定时任务由网关执行，网关断电或离线期间不会触发。</li>
+      </ul>
+      <div class="doc-tip">温控器掉线重连：如不使用原厂 App，需让温控器重新进入配网模式（开热点），再到「设备配网」页重新下发家庭 WiFi 配置。</div>
+    </div>
+
+    <div class="card">
+      <div class="doc-h">数据持久化说明</div>
+      <div class="doc-p">运行状态、温度/功率历史与启停记录均落盘于网关本地 /data 目录，重启容器或升级后自动恢复；历史数据按 60 秒一条持续累积，可长期保存用于后续分析。</div>
+    </div>
+  </div>
+</div>
+
+<script>
+const MAC = 'AABBCCDDEEFF';
+const MODES = {1:'制冷',2:'制热'};
+let TOKEN = localStorage.getItem('gw_token') || '';
+
+// 厂家《运行参数表》附录一：param1-40 字段定义（name/unit/scale，状态字段带 enum）
+const PARAM_META = {
+  1:{name:'压缩机运行频率',unit:'Hz',scale:1},
+  2:{name:'电子膨胀阀开度EEV-1',unit:'步',scale:5},
+  3:{name:'环境温度',unit:'℃',scale:1},
+  4:{name:'出水温度',unit:'℃',scale:1},
+  5:{name:'排气温度',unit:'℃',scale:1},
+  6:{name:'吸气温度',unit:'℃',scale:1},
+  7:{name:'盘管温度',unit:'℃',scale:1},
+  8:{name:'膨胀阀出口温度',unit:'℃',scale:1},
+  9:{name:'水泵状态',unit:'',scale:1,enum:{0:'关',1:'开'}},
+  10:{name:'四通阀状态',unit:'',scale:1,enum:{0:'关',1:'开'}},
+  11:{name:'风机状态',unit:'',scale:1,enum:{0:'关',1:'低风',2:'高风'}},
+  12:{name:'电磁三通阀',unit:'',scale:1,enum:{0:'关',1:'开'}},
+  13:{name:'电磁二通阀',unit:'',scale:1,enum:{0:'关',1:'开'}},
+  14:{name:'管道电加热',unit:'',scale:1,enum:{0:'关',1:'开'}},
+  15:{name:'水箱电加热',unit:'',scale:1,enum:{0:'关',1:'开'}},
+  16:{name:'交流输入电流',unit:'A',scale:1},
+  17:{name:'输入电压',unit:'V',scale:10},
+  18:{name:'回油状态',unit:'',scale:1,enum:{0:'正常',1:'回油'}},
+  19:{name:'高压2状态',unit:'',scale:1,enum:{0:'关',1:'开'}},
+  20:{name:'底盘加热带',unit:'',scale:1,enum:{0:'关',1:'开'}},
+  21:{name:'直流母线电压',unit:'V',scale:5},
+  22:{name:'压缩机电流',unit:'A',scale:1},
+  23:{name:'PFC温度',unit:'℃',scale:1},
+  24:{name:'IPM温度',unit:'℃',scale:1},
+  25:{name:'直流风机转速-1',unit:'rpm',scale:15},
+  26:{name:'直流风机转速-2',unit:'rpm',scale:15},
+  27:{name:'经济器进口温度',unit:'℃',scale:1},
+  28:{name:'经济器出口温度',unit:'℃',scale:1},
+  29:{name:'水箱/室内温度',unit:'℃',scale:1},
+  30:{name:'回水温度',unit:'℃',scale:1},
+  31:{name:'辅助膨胀阀开度EEV-2',unit:'步',scale:5},
+  32:{name:'直流水泵输出',unit:'%',scale:1},
+  33:{name:'低压饱和温度',unit:'℃',scale:1},
+  34:{name:'压缩机加热带',unit:'',scale:1,enum:{0:'关',1:'开'}},
+  35:{name:'板换加热带',unit:'',scale:1,enum:{0:'关',1:'开'}},
+  40:{name:'实际机型',unit:'',scale:1,enum:{0:'3HP',1:'4HP',2:'5HP',3:'6HP'}}
+};
+let dev = null;
+
+// ---- 登录 / 鉴权 ----
+function showLogin(){
+  document.getElementById('loginView').classList.remove('hidden');
+  document.getElementById('mainView').classList.add('hidden');
+}
+function showMain(){
+  document.getElementById('loginView').classList.add('hidden');
+  document.getElementById('mainView').classList.remove('hidden');
+}
+
+function apiFetch(url, opts){
+  opts = opts || {};
+  opts.headers = Object.assign({'Authorization':'Bearer '+TOKEN}, opts.headers || {});
+  return fetch(url, opts).then(r => {
+    if(r.status === 401){ showLogin(); throw new Error('unauthorized'); }
+    return r;
+  });
+}
+
+async function login(){
+  const u = document.getElementById('userInput').value.trim();
+  const p = document.getElementById('passInput').value;
+  const err = document.getElementById('loginErr');
+  try {
+    const r = await fetch('/api/login', {method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({username:u, password:p})});
+    const j = await r.json();
+    if(r.ok && j.token){
+      TOKEN = j.token;
+      localStorage.setItem('gw_token', TOKEN);
+      err.textContent = '';
+      document.getElementById('passInput').value = '';
+      showMain();
+      refresh();
+      loadSched();
+    } else {
+      err.textContent = (j && j.error) || '登录失败';
+    }
+  } catch(e) {
+    err.textContent = '网络错误，请重试';
+  }
+}
+
+async function logout(){
+  try { await apiFetch('/api/logout', {method:'POST'}); } catch(e){}
+  TOKEN = '';
+  localStorage.removeItem('gw_token');
+  showLogin();
+}
+
+function switchTab(name){
+  document.getElementById('tabCtrl').classList.toggle('active', name==='ctrl');
+  document.getElementById('tabParams').classList.toggle('active', name==='params');
+  document.getElementById('tabMon').classList.toggle('active', name==='mon');
+  document.getElementById('tabProvision').classList.toggle('active', name==='provision');
+  document.getElementById('tabHelp').classList.toggle('active', name==='help');
+  document.getElementById('pageCtrl').classList.toggle('hidden', name!=='ctrl');
+  document.getElementById('pageParams').classList.toggle('hidden', name!=='params');
+  document.getElementById('pageMon').classList.toggle('hidden', name!=='mon');
+  document.getElementById('pageProvision').classList.toggle('hidden', name!=='provision');
+  document.getElementById('pageHelp').classList.toggle('hidden', name!=='help');
+  if(name==='mon') drawChart();
+  if(name==='provision') scanWifi();
+}
+
+async function scanWifi(){
+  const st = document.getElementById('wifiScanStatus');
+  const sel = document.getElementById('provApSelect');
+  const list = document.getElementById('wifiApList');
+  st.textContent = '扫描中…';
+  try {
+    const r = await apiFetch('/api/wifi/scan');
+    const j = await r.json();
+    const aps = j.aps || [];
+    sel.innerHTML = '<option value="">温控器热点：自动识别</option>';
+    aps.forEach(ap => {
+      const o = document.createElement('option');
+      o.value = ap.ssid;
+      o.textContent = ap.ssid + (ap.signal ? ' (信号 ' + ap.signal + '%)' : '');
+      sel.appendChild(o);
+    });
+    list.innerHTML = aps.length
+      ? aps.map(ap =>
+          `<div class="row" style="padding:4px 0">
+             <span class="label">${escapeHtml(ap.ssid)}${ap.in_use ? ' <span style="color:#22c55e">(当前)</span>' : ''}</span>
+             <span class="value">信号 ${ap.signal}% · ${ap.security || '开放'}</span>
+           </div>`).join('')
+      : '<div style="font-size:12px;color:var(--dim)">未扫到热点</div>';
+    st.textContent = '共 ' + aps.length + ' 个热点';
+  } catch(e) {
+    st.textContent = '扫描失败：' + e.message;
+  }
+}
+
+async function doProvision(){
+  const res = document.getElementById('provResult');
+  const ssid = document.getElementById('provHomeSsid').value.trim();
+  const pwd = document.getElementById('provHomePwd').value;
+  const ap = document.getElementById('provApSelect').value;
+  const apPwd = document.getElementById('provApPwd').value.trim();
+  if(!ssid){ res.textContent = '请填写家庭 WiFi 名'; return; }
+  res.textContent = '配网中，请稍候（约 10~30 秒，期间网关 WiFi 会短暂切换）…';
+  try {
+    const body = {ssid, pwd};
+    if(ap) body.ap_ssid = ap;
+    if(apPwd) body.ap_pwd = apPwd;
+    const r = await apiFetch('/api/provision', {method:'POST',
+      headers:{'Content-Type':'application/json'}, body: JSON.stringify(body)});
+    const j = await r.json();
+    const steps = (j.steps || []).map(s => (s.ok ? '✓' : '✗') + ' ' + s.detail).join('\n');
+    res.textContent = (j.ok ? '配网已提交，等待温控器接入家庭 WiFi' : '配网失败：' + (j.error || ''))
+      + (steps ? '\n' + steps : '');
+  } catch(e) {
+    res.textContent = '请求失败：' + e.message;
+  }
+}
+
+function escapeHtml(s){
+  return String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+
+async function refresh(){
+  try {
+    const r = await apiFetch('/api/devices/'+MAC);
+    if(!r.ok) throw 0;
+    dev = await r.json();
+    const st = dev.state || {};
+    const hp = dev.host_params || {};
+    document.getElementById('dot').className = 'status-dot ' + (dev.online ? 'online':'offline');
+    document.getElementById('onlineText').textContent = dev.online ? '在线':'离线';
+    document.getElementById('onoffText').textContent = st.onoff === 1 ? '开机' : (st.onoff === 0 ? '关机' : '--');
+    document.getElementById('modeText').textContent = MODES[st.mode] || (st.mode ?? '--');
+    // 实测温度（设备状态模块）：出水/回水在 host_params（param4/param30 兜底），水温在 state
+    const tOut = (hp.temp_out != null) ? hp.temp_out : (hp.param4 != null ? hp.param4 : null);
+    const tIn  = (hp.temp_in  != null) ? hp.temp_in  : (hp.param30 != null ? hp.param30 : null);
+    const showT = v => (v != null && v > -50) ? v+'℃' : '--';
+    document.getElementById('tempOutText').textContent = showT(tOut);
+    document.getElementById('tempInText').textContent = showT(tIn);
+    document.getElementById('tempWaterText').textContent = (st.temp_water != null) ? st.temp_water+'℃' : '--';
+    document.getElementById('tempTsText').textContent = (hp._ts || st._ts) || '--';
+    // 设定水温
+    document.getElementById('t_air').textContent = st.temp_air ?? '--';
+    document.getElementById('t_water').textContent = st.temp_water ?? '--';
+    document.getElementById('t_air2').textContent = st.temp_air2 ?? '--';
+    document.getElementById('t_set').textContent = st.temp_set ?? '--';
+    // 主机运行参数
+    const fT = v => (v===undefined) ? '--' : (v < -20 ? '未接' : v+'℃');
+    document.getElementById('hp_temp_in').textContent = fT(hp.temp_in);
+    document.getElementById('hp_temp_out').textContent = fT(hp.temp_out);
+    document.getElementById('hp_temp_box').textContent = fT(hp.temp_box);
+    document.getElementById('hp_protectfreeze').textContent = hp.protectfreeze ?? '--';
+    document.getElementById('hp_fault').textContent = hp.device_fault ?? '--';
+    const hpBox = document.getElementById('hp_params');
+    let cells = [];
+    for(let i=1;i<=35;i++){
+      const k='param'+i, m=PARAM_META[i];
+      if(hp[k]===undefined || !m) continue;
+      const raw=hp[k];
+      let disp;
+      if(m.enum) disp = (raw in m.enum) ? m.enum[raw] : String(raw);
+      else if(m.unit==='℃' && raw < -20) disp = '未接';
+      else disp = (raw * m.scale) + m.unit;
+      cells.push('<div class="temp-box" style="padding:8px"><div class="t" style="font-size:14px" title="原始值 '+raw+'">'+disp+'</div><div class="n">'+m.name+'</div></div>');
+    }
+    hpBox.innerHTML = cells.length ? cells.join('') : '<div class="muted" style="grid-column:1/-1">param1-35: 未上报（设备上电初始化时上报一次）</div>';
+    document.getElementById('conn').textContent = '已连接 · 最后上行 ' + (dev.last_seen||'--');
+  } catch(e) {
+    document.getElementById('conn').textContent = '连接失败，重试中…';
+    document.getElementById('dot').className = 'status-dot offline';
+  }
+}
+
+async function ctrl(onoff){
+  await apiFetch('/api/devices/'+MAC+'/control', {method:'POST', headers:{'Content-Type':'application/json'},
+    body: JSON.stringify({onoff:onoff})});
+  refresh();
+}
+
+// 水温可选范围：制冷 temp_air 7~24℃，制热 temp_air2 25~55℃
+function tempRange(mode){
+  return mode === 1 ? [7, 24] : [25, 55];
+}
+
+function defaultTemp(mode){
+  return mode === 1 ? 16 : 40;
+}
+
+function fillTempSelect(sel, mode, emptyFirst){
+  const r = tempRange(mode);
+  let html = emptyFirst ? '<option value="">选择水温</option>' : '';
+  const def = defaultTemp(mode);
+  for(let t = r[0]; t <= r[1]; t++){
+    const selAttr = (!emptyFirst && t === def) ? ' selected' : '';
+    html += '<option value="' + t + '"' + selAttr + '>' + t + '℃</option>';
+  }
+  sel.innerHTML = html;
+}
+
+function fillTempOptions(){
+  fillTempSelect(document.getElementById('tempSel'), parseInt(document.getElementById('modeSel').value), true);
+}
+
+function fillSchedTempOptions(){
+  fillTempSelect(document.getElementById('schedTemp'), parseInt(document.getElementById('schedMode').value), false);
+}
+
+function onModeChange(){
+  fillTempOptions();
+  updatePowerState();
+}
+
+function onSchedModeChange(){
+  fillSchedTempOptions();
+}
+
+function updatePowerState(){
+  const mode = document.getElementById('modeSel').value;
+  const temp = document.getElementById('tempSel').value;
+  const ready = mode !== '' && temp !== '';
+  const btn = document.getElementById('btnOn');
+  btn.disabled = !ready;
+  btn.style.opacity = ready ? '1' : '0.5';
+}
+
+async function powerOn(){
+  const mode = parseInt(document.getElementById('modeSel').value);
+  const temp = parseInt(document.getElementById('tempSel').value);
+  if(!mode || !temp){ return; }
+  const code = (mode === 1) ? 'temp_air' : 'temp_air2';
+  const body = {onoff: 1, mode: mode};
+  body[code] = temp;
+  await apiFetch('/api/devices/'+MAC+'/control', {method:'POST', headers:{'Content-Type':'application/json'},
+    body: JSON.stringify(body)});
+  refresh();
+}
+
+function schedDesc(s){
+  let d = (s.label || (s.action==='on'?'开机':'关机')) + ' · ' + s.time;
+  if(s.action==='on' && s.mode){
+    d += ' · ' + (s.mode==1?'制冷':'制热');
+    if(s.temp!=null && s.temp!=='') d += ' ' + s.temp + '℃';
+  }
+  return d;
+}
+
+async function loadSched(){
+  const r = await apiFetch('/api/schedules');
+  const list = await r.json();
+  const box = document.getElementById('schedList');
+  if(!list.length){ box.innerHTML = '<div class="muted">暂无定时任务</div>'; return; }
+  box.innerHTML = list.map(s => `
+    <div class="schedule-item">
+      <span>${schedDesc(s)} ${s.enabled===false?'(停用)':''}</span>
+      <div>
+        <button class="btn btn-sm btn-accent" onclick="toggleSched('${s.id}')">${s.enabled===false?'启用':'停用'}</button>
+        <button class="btn btn-sm btn-danger" onclick="delSched('${s.id}')">删除</button>
+      </div>
+    </div>`).join('');
+}
+
+function onSchedActionChange(){
+  const on = document.getElementById('schedAction').value === 'on';
+  document.getElementById('schedMode').style.display = on ? '' : 'none';
+  document.getElementById('schedTemp').style.display = on ? '' : 'none';
+}
+
+async function addSched(){
+  const action = document.getElementById('schedAction').value;
+  const body = {
+    label: document.getElementById('schedLabel').value || (action==='on'?'开机':'关机'),
+    action: action,
+    time: document.getElementById('schedTime').value,
+    mac: MAC
+  };
+  if(action==='on'){
+    body.mode = parseInt(document.getElementById('schedMode').value);
+    const t = document.getElementById('schedTemp').value;
+    if(t) body.temp = parseInt(t);
+  }
+  await apiFetch('/api/schedules', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(body)});
+  document.getElementById('schedLabel').value='';
+  fillSchedTempOptions();
+  loadSched();
+}
+
+async function delSched(id){
+  await apiFetch('/api/schedules/'+id, {method:'DELETE'});
+  loadSched();
+}
+
+async function toggleSched(id){
+  await apiFetch('/api/schedules/'+id+'/toggle', {method:'POST'});
+  loadSched();
+}
+
+// ---- 系统监控：温度曲线（自绘 canvas，零外部依赖）----
+const TEMP_LINES = [
+  {code:'param4',  name:'出水温度', color:'#22d3ee'},
+  {code:'param30', name:'回水温度', color:'#60a5fa'},
+  {code:'param3',  name:'环境温度', color:'#4ade80'},
+  {code:'param5',  name:'排气温度', color:'#fb923c'},
+  {code:'param6',  name:'吸气温度', color:'#c084fc'},
+  {code:'param7',  name:'盘管温度', color:'#f472b6'},
+  {code:'param29', name:'水箱温度', color:'#facc15'},
+];
+let MON_RANGE = 60;   // 默认最近 60 分钟
+let monPoints = [];
+
+function highlightRange(containerId, mins){
+  document.querySelectorAll('#' + containerId + ' .btn').forEach(b => {
+    b.classList.toggle('btn-accent', parseInt(b.dataset.mins, 10) === mins);
+  });
+}
+
+function setRange(mins){ MON_RANGE = mins; highlightRange('monRange', mins); drawChart(); drawPowerChart(); loadHistory(); }
+
+function renderLegend(){
+  const box = document.getElementById('monLegend');
+  box.innerHTML = TEMP_LINES.map((ln,i)=>`
+    <label style="display:flex;align-items:center;gap:4px;color:${ln.color};font-size:12px;cursor:pointer">
+      <input type="checkbox" ${ln.on===false?'':'checked'} onchange="toggleLine(${i},this.checked)">${ln.name}
+    </label>`).join('');
+}
+function toggleLine(i,on){ TEMP_LINES[i].on = on; drawChart(); }
+
+function niceStep(range, target){
+  const raw = range/target;
+  const mag = Math.pow(10, Math.floor(Math.log10(raw)));
+  const norm = raw/mag;
+  let step = norm<=1 ? 1 : norm<=2 ? 2 : norm<=5 ? 5 : 10;
+  return step*mag;
+}
+
+function drawChart(){
+  const cv = document.getElementById('tempChart');
+  if(!cv) return;
+  const cw = cv.clientWidth || cv.width;
+  if(cv.width !== cw) cv.width = cw;
+  const ctx = cv.getContext('2d');
+  const W = cv.width, H = cv.height;
+  ctx.clearRect(0,0,W,H);
+  const pad = {l:46, r:12, t:14, b:26};
+  const iw = W - pad.l - pad.r, ih = H - pad.t - pad.b;
+
+  const now = Date.now()/1000;
+  const pts = monPoints.filter(p => !MON_RANGE || (now - p.ts) <= MON_RANGE*60);
+
+  if(pts.length < 2){
+    ctx.fillStyle = '#8b96a8'; ctx.font = '14px sans-serif'; ctx.textAlign = 'center';
+    ctx.fillText('数据不足，等待设备上报…', W/2, H/2);
+    return;
+  }
+
+  // X 轴固定为标签时间窗口（右端=当前时刻），超出范围的部分留白
+  const t1 = now;
+  const t0 = MON_RANGE ? (now - MON_RANGE*60) : pts[0].ts;
+  let lo = Infinity, hi = -Infinity;
+  for(const ln of TEMP_LINES){
+    if(ln.on === false) continue;
+    for(const p of pts){
+      const v = p[ln.code];
+      if(v == null || v < -20) continue;
+      if(v < lo) lo = v; if(v > hi) hi = v;
+    }
+  }
+  if(!isFinite(lo)){ lo = 0; hi = 40; }
+  if(hi - lo < 4){ const m = (lo+hi)/2; lo = m-2; hi = m+2; }
+  lo = Math.floor(lo) - 1; hi = Math.ceil(hi) + 1;
+
+  const X = ts => pad.l + (ts - t0)/((t1 - t0)||1) * iw;
+  const Y = v => pad.t + (hi - v)/(hi - lo) * ih;
+
+  // 网格 + Y 刻度
+  ctx.strokeStyle = '#243044'; ctx.lineWidth = 1;
+  ctx.fillStyle = '#8b96a8'; ctx.font = '11px sans-serif';
+  const yStep = niceStep(hi - lo, 5);
+  ctx.textAlign = 'right';
+  for(let v = Math.ceil(lo/yStep)*yStep; v <= hi + 1e-9; v += yStep){
+    const y = Y(v);
+    ctx.beginPath(); ctx.moveTo(pad.l, y); ctx.lineTo(W - pad.r, y); ctx.stroke();
+    ctx.fillText(v + '℃', pad.l - 6, y + 4);
+  }
+  // X 时间刻度
+  ctx.textAlign = 'center';
+  const nTicks = 6;
+  for(let i = 0; i <= nTicks; i++){
+    const ts = t0 + (t1 - t0) * i / nTicks;
+    const x = X(ts);
+    const d = new Date(ts * 1000);
+    const hm = d.getHours() + ':' + String(d.getMinutes()).padStart(2, '0');
+    const lbl = (t1 - t0) >= 86400 ? (d.getMonth()+1) + '/' + d.getDate() + ' ' + hm : hm;
+    ctx.fillText(lbl, x, H - pad.b + 16);
+  }
+  // 折线
+  ctx.lineWidth = 2; ctx.lineJoin = 'round';
+  for(const ln of TEMP_LINES){
+    if(ln.on === false) continue;
+    ctx.strokeStyle = ln.color;
+    ctx.beginPath();
+    let started = false;
+    for(const p of pts){
+      const v = p[ln.code];
+      if(v == null || v < -20){ started = false; continue; }
+      const x = X(p.ts), y = Y(v);
+      if(!started){ ctx.moveTo(x, y); started = true; } else { ctx.lineTo(x, y); }
+    }
+    ctx.stroke();
+  }
+}
+
+// ---- 功率曲线 ----
+const POWER_LINES = [
+  {code:'power', name:'主机功率', color:'#f59e0b'},
+  {code:'power_comp', name:'压缩机功率', color:'#ef4444'},
+];
+
+function drawPowerChart(){
+  const cv = document.getElementById('powerChart');
+  if(!cv) return;
+  const cw = cv.clientWidth || cv.width;
+  if(cv.width !== cw) cv.width = cw;
+  const ctx = cv.getContext('2d');
+  const W = cv.width, H = cv.height;
+  ctx.clearRect(0,0,W,H);
+  const pad = {l:52, r:12, t:14, b:26};
+  const iw = W - pad.l - pad.r, ih = H - pad.t - pad.b;
+
+  const now = Date.now()/1000;
+  const pts = monPoints.filter(p => !MON_RANGE || (now - p.ts) <= MON_RANGE*60);
+
+  if(pts.length < 2){
+    ctx.fillStyle = '#8b96a8'; ctx.font = '14px sans-serif'; ctx.textAlign = 'center';
+    ctx.fillText('数据不足，等待设备运行…', W/2, H/2);
+    return;
+  }
+
+  // X 轴固定为标签时间窗口（右端=当前时刻），超出范围的部分留白
+  const t1 = now;
+  const t0 = MON_RANGE ? (now - MON_RANGE*60) : pts[0].ts;
+  let hi = -Infinity;
+  for(const p of pts){
+    for(const ln of POWER_LINES){
+      const v = p[ln.code];
+      if(v != null && v > hi) hi = v;
+    }
+  }
+  if(!isFinite(hi) || hi <= 0) hi = 500;
+  hi = Math.ceil(hi/500)*500;   // 取整到 500W 一档
+  const lo = 0;
+
+  const X = ts => pad.l + (ts - t0)/((t1 - t0)||1) * iw;
+  const Y = v => pad.t + (hi - v)/(hi - lo) * ih;
+
+  // 网格 + Y 刻度（kW 显示）
+  ctx.strokeStyle = '#243044'; ctx.lineWidth = 1;
+  ctx.fillStyle = '#8b96a8'; ctx.font = '11px sans-serif';
+  ctx.textAlign = 'right';
+  const yStep = niceStep(hi - lo, 5);
+  for(let v = 0; v <= hi + 1e-9; v += yStep){
+    const y = Y(v);
+    ctx.beginPath(); ctx.moveTo(pad.l, y); ctx.lineTo(W - pad.r, y); ctx.stroke();
+    ctx.fillText((v/1000).toFixed(1)+'kW', pad.l - 6, y + 4);
+  }
+  // X 时间刻度
+  ctx.textAlign = 'center';
+  const nTicks = 6;
+  for(let i = 0; i <= nTicks; i++){
+    const ts = t0 + (t1 - t0) * i / nTicks;
+    const x = X(ts);
+    const d = new Date(ts * 1000);
+    const hm = d.getHours() + ':' + String(d.getMinutes()).padStart(2, '0');
+    const lbl = (t1 - t0) >= 86400 ? (d.getMonth()+1) + '/' + d.getDate() + ' ' + hm : hm;
+    ctx.fillText(lbl, x, H - pad.b + 16);
+  }
+  // 折线
+  ctx.lineWidth = 2; ctx.lineJoin = 'round';
+  for(const ln of POWER_LINES){
+    ctx.strokeStyle = ln.color;
+    ctx.beginPath();
+    let started = false;
+    for(const p of pts){
+      const v = p[ln.code];
+      if(v == null){ started = false; continue; }
+      const x = X(p.ts), y = Y(v);
+      if(!started){ ctx.moveTo(x, y); started = true; } else { ctx.lineTo(x, y); }
+    }
+    ctx.stroke();
+  }
+}
+
+async function loadHistory(){
+  try {
+    const r = await apiFetch('/api/history/' + MAC + '?mins=' + (MON_RANGE || 60));
+    if(!r.ok) return;
+    const j = await r.json();
+    monPoints = j.points || [];
+    drawChart();
+    drawPowerChart();
+  } catch(e){}
+}
+
+async function loadHistoryRecent(){
+  // 轮询增量：只拉最近 60 分钟，合并进当前窗口，避免大窗口每 5 秒全量拉取
+  try {
+    const r = await apiFetch('/api/history/' + MAC + '?mins=60');
+    if(!r.ok) return;
+    const j = await r.json();
+    const now = Date.now()/1000;
+    const cutoff = now - 60*60;
+    const keep = (monPoints || []).filter(p => p.ts < cutoff);
+    monPoints = keep.concat(j.points || []);
+    const win = now - MON_RANGE*60;
+    monPoints = monPoints.filter(p => p.ts >= win);
+    drawChart();
+    drawPowerChart();
+  } catch(e){}
+}
+
+// ---- 启停记录表 ----
+function fmtDur(s){
+  if(s == null || s < 0) return '--';
+  if(s < 60) return s + '秒';
+  const m = Math.floor(s/60), r = s % 60;
+  if(m < 60) return r ? m+'分'+r+'秒' : m+'分';
+  const h = Math.floor(m/60), mm = m % 60;
+  return mm ? h+'时'+mm+'分' : h+'时';
+}
+
+// ---- 启停曲线（泳道式）----
+let RUN_RANGE = 360;   // 默认 6 小时
+let runActive = [];
+let runLog = [];
+
+function setRunRange(m){ RUN_RANGE = m; highlightRange('runRange', m); drawRunChart(); }
+
+function drawRunChart(){
+  const cv = document.getElementById('runChart');
+  if(!cv) return;
+  const cw = cv.clientWidth || cv.width;
+  if(cv.width !== cw) cv.width = cw;
+  const ctx = cv.getContext('2d');
+  const W = cv.width, H = cv.height;
+  ctx.clearRect(0,0,W,H);
+  const pad = {l:52, r:12, t:8, b:26};
+  const lanes = ['压缩机','水泵'];
+  const laneH = (H - pad.t - pad.b) / lanes.length;
+  const now = Date.now()/1000;
+
+  const ints = [];
+  for(const a of runActive) ints.push({dev:a.dev, s:(a.start_ts != null ? a.start_ts : now), e:null});
+  for(const e of runLog) ints.push({dev:e.dev, s:e.start_ts, e:e.end_ts});
+
+  if(!ints.length){
+    ctx.fillStyle='#8b96a8'; ctx.font='13px sans-serif'; ctx.textAlign='center';
+    ctx.fillText('暂无启停记录（等待设备运行）', W/2, H/2);
+    return;
+  }
+
+  let minStart = Infinity;
+  for(const it of ints){
+    if(it.s != null && it.s < minStart) minStart = it.s;
+  }
+  // X 轴固定为标签时间窗口（右端=当前时刻），超出范围的部分留白
+  const t1 = now;
+  const t0 = RUN_RANGE ? (now - RUN_RANGE*60) : minStart;
+  if(t1 - t0 < 60) t0 = t1 - 60;
+
+  const iw = W - pad.l - pad.r;
+  const X = ts => pad.l + (ts - t0)/((t1 - t0)||1) * iw;
+
+  // 网格 + 时间刻度
+  ctx.strokeStyle='#243044'; ctx.fillStyle='#8b96a8'; ctx.font='10px sans-serif'; ctx.lineWidth=1;
+  ctx.textAlign='center';
+  const nTicks = 6;
+  for(let i=0;i<=nTicks;i++){
+    const ts = t0 + (t1-t0)*i/nTicks;
+    const x = X(ts);
+    ctx.beginPath(); ctx.moveTo(x, pad.t); ctx.lineTo(x, H-pad.b); ctx.stroke();
+    const d = new Date(ts*1000);
+    ctx.fillText((d.getMonth()+1)+'/'+d.getDate()+' '+d.getHours()+':'+String(d.getMinutes()).padStart(2,'0'), x, H-pad.b+14);
+  }
+
+  const colors = {'压缩机':'#22d3ee','水泵':'#4ade80'};
+  lanes.forEach((name,i)=>{
+    const y = pad.t + i*laneH;
+    ctx.fillStyle='#e8edf5'; ctx.textAlign='right';
+    ctx.fillText(name, pad.l-6, y + laneH/2 + 4);
+    ctx.strokeStyle='#243044';
+    ctx.beginPath(); ctx.moveTo(pad.l, y+laneH-2); ctx.lineTo(W-pad.r, y+laneH-2); ctx.stroke();
+    ctx.fillStyle = colors[name];
+    for(const it of ints){
+      if(it.dev !== name) continue;
+      const s = Math.max(it.s, t0);
+      const e = Math.min(it.e != null ? it.e : now, t1);
+      if(e <= s) continue;
+      const bh = laneH * 0.5;
+      const by = y + (laneH - bh)/2;
+      ctx.fillRect(X(s), by, Math.max(X(e)-X(s), 1), bh);
+    }
+  });
+}
+
+async function loadRunlog(){
+  try {
+    const r = await apiFetch('/api/runlog/' + MAC);
+    if(!r.ok) return;
+    const j = await r.json();
+    runActive = j.active || [];
+    runLog = j.log || [];
+    const rows = [];
+    for(const a of runActive){
+      rows.push('<tr><td><span class="dot" style="background:var(--on)"></span>'+a.dev+
+        '</td><td>'+a.start+'</td><td class="muted">运行中…</td><td>'+fmtDur(a.dur)+'</td></tr>');
+    }
+    for(const e of runLog){
+      rows.push('<tr><td>'+e.dev+'</td><td>'+e.start+'</td><td>'+e.end+'</td><td>'+fmtDur(e.dur)+'</td></tr>');
+    }
+    document.getElementById('runLogBody').innerHTML = rows.length
+      ? rows.join('')
+      : '<tr><td colspan="4" class="muted">暂无记录（等待设备上报启停事件）</td></tr>';
+    drawRunChart();
+  } catch(e){}
+}
+
+// ---- 初始化 ----
+if(TOKEN){ showMain(); } else { showLogin(); }
+refresh();
+loadSched();
+renderLegend();
+loadHistory();
+loadRunlog();
+fillTempOptions();
+updatePowerState();
+fillSchedTempOptions();
+setInterval(() => { if(TOKEN) refresh(); }, 3000);
+setInterval(() => { if(TOKEN) loadSched(); }, 5000);
+setInterval(() => { if(TOKEN) loadHistoryRecent(); }, 5000);
+setInterval(() => { if(TOKEN) loadRunlog(); }, 5000);
+</script>
+</body>
+</html>

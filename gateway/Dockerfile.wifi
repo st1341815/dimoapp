@@ -1,0 +1,13 @@
+FROM debian:bookworm-slim
+
+# network-manager 提供 nmcli；python3 跑配网 agent
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends network-manager python3 \
+ && rm -rf /var/lib/apt/lists/*
+
+WORKDIR /app
+COPY wifi_agent.py ./
+
+EXPOSE 8611
+
+CMD ["python3", "wifi_agent.py"]

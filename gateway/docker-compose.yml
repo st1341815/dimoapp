@@ -1,0 +1,38 @@
+services:
+  gateway:
+    build: .
+    image: dimo-gateway:latest
+    container_name: dimo-gateway
+    network_mode: host
+    restart: unless-stopped
+    environment:
+      - DIMO_BROKER_HOST=127.0.0.1
+      - DIMO_BROKER_PORT=1883
+      - DIMO_PK=LWC080000
+      - DIMO_DATA_DIR=/data
+      - DIMO_USER=admin
+      - DIMO_PASS=changeme
+      - DIMO_WIFI_AGENT=http://127.0.0.1:8611
+      # 设备失联兜底：MQTT 失联但 HTTP 可达时触发模块重启重连
+      - DIMO_DEVICE_RECOVER=1
+    volumes:
+      - gateway-data:/data
+
+  wifi-agent:
+    build:
+      context: .
+      dockerfile: Dockerfile.wifi
+    image: dimo-wifi-agent:latest
+    container_name: dimo-wifi-agent
+    network_mode: host
+    privileged: true
+    restart: unless-stopped
+    environment:
+      # 温控器配网热点名特征前缀（逗号分隔），用于自动扫描识别
+      - DIMO_AP_PREFIX=HF-LPT230
+    volumes:
+      - /run/dbus/system_bus_socket:/run/dbus/system_bus_socket
+      - /var/run/NetworkManager:/var/run/NetworkManager
+
+volumes:
+  gateway-data:
