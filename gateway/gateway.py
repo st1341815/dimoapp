@@ -58,6 +58,16 @@ DEVICE_IPS = os.environ.get("DIMO_DEVICE_IP", "")
 DEVICE_RECOVER_ENABLED = os.environ.get("DIMO_DEVICE_RECOVER", "1") == "1"
 DEVICE_OFFLINE_TIMEOUT = int(os.environ.get("DIMO_DEVICE_OFFLINE_TIMEOUT", "180"))  # 秒
 _recover_last = {}   # mac -> 上次尝试 HTTP 重启的时间戳（限流）
+# 静默探活：设备固件在待机时会把周期上行节流（实测静默 70~390s），但应答式上行仍即时返回。
+# 所以「N 秒没有任何上行」不等于掉线，先用无害查询探一次，有应答就刷新 last_seen_ts；
+# 只有探活也没应答（连续失败）才继续走向离线判定。
+PROBE_AFTER = int(os.environ.get("DIMO_PROBE_AFTER", "60"))      # 静默多久开始探活（秒）
+PROBE_COOLDOWN = int(os.environ.get("DIMO_PROBE_COOLDOWN", "30"))  # 两次探活的最小间隔（秒）
+PROBE_FAILS = int(os.environ.get("DIMO_PROBE_FAILS", "2"))       # 连续失败几次才不再刷新 last_seen_ts
+_probe_state = {}    # mac -> {"last_try": ts, "fails": n}
+# 离线判定前再确认设备 HTTP 是否可达：可达 = 模组和网络都在，只是 MQTT 上行没来，
+# 这种情况不推送「掉线」（误报），只打日志。
+OFFLINE_HTTP_CHECK = os.environ.get("DIMO_OFFLINE_HTTP_CHECK", "1") == "1"
 # WiFi 配网 agent（privileged 容器，负责 nmcli 操作），gateway 通过 host network 的 127.0.0.1 转发调用
 WIFI_AGENT = os.environ.get("DIMO_WIFI_AGENT", "http://127.0.0.1:8611")
 HEARTBEAT_FIELD = "device_version"
@@ -441,9 +451,75 @@ def _device_recover_loop():
         time.sleep(60)
 
 
+# ================= 静默探活（固件待机节流时的应答式上行） =================
+def _probe_device(mac):
+    """发一条无害下行，看设备是否立刻应答。
+
+    只发 functionadd（静音位）——它不影响 onoff/mode/设定温度，设备收到后会回一份
+    完整运行状态（thing.event.post），这就是「还活着」的证据。
+    设备对同一字段的重复下发无副作用，实测静默 70~390s 期间每次都能在 100~250ms 内应答。
+    返回 True = 已发出探测（是否有应答由 _on_message 刷新 last_seen_ts 体现）。
+    """
+    try:
+        _send(mac, {"functionadd": 0})
+        return True
+    except Exception as e:  # noqa: BLE001
+        print(f"[gw] 探活下发失败 {mac} {e}", flush=True)
+        return False
+
+
+def _http_reachable(ip, timeout=2):
+    """TCP 探 80 端口：设备模组 Web 服务在 = 设备在网、网络通路正常。"""
+    if not ip:
+        return False
+    import socket
+    s = socket.socket()
+    s.settimeout(timeout)
+    try:
+        s.connect((ip, 80))
+        return True
+    except Exception:  # noqa: BLE001
+        return False
+    finally:
+        s.close()
+
+
+def _probe_if_silent(mac, d, now):
+    """静默超过 PROBE_AFTER 就探一次；返回 True = 探活已发出（本轮不要判离线）。
+
+    设计：探活只是「多问一句」。只要设备回了任何上行，_on_message 就会刷新
+    last_seen_ts，超时自然被重置，离线判定根本不会触发。
+    连续 PROBE_FAILS 次都无应答 → 不再刷新，让离线判定接手。
+    """
+    st = _probe_state.setdefault(mac, {"last_try": 0, "fails": 0})
+    ts = d.get("last_seen_ts") or 0
+    if not ts:
+        return False
+    silent = now - ts
+    if silent < PROBE_AFTER:
+        st["fails"] = 0
+        return False
+    if now - st["last_try"] < PROBE_COOLDOWN:
+        return True  # 冷却中，不重复下发，但本轮仍按「已探活」处理
+    st["last_try"] = now
+    before = ts
+    ok = _probe_device(mac)
+    if ok:
+        # 给设备一点时间应答（应答是异步的，走 _on_message）
+        time.sleep(0.5)
+        if (d.get("last_seen_ts") or 0) > before:
+            st["fails"] = 0
+            print(f"[gw] 设备 {mac} 静默 {int(silent)}s 但探活有应答 → 在线（固件节流，不判离线）",
+                  flush=True)
+            return True
+    st["fails"] += 1
+    print(f"[gw] 设备 {mac} 静默 {int(silent)}s，探活第 {st['fails']} 次无应答", flush=True)
+    return st["fails"] < PROBE_FAILS
+
+
 # ================= 离线看门狗 + 推送通知 =================
 def _offline_check_once():
-    """扫一遍设备：超时未上报 → 置离线并告警；已恢复 → 清告警状态。"""
+    """扫一遍设备：超时未上报 → 探活 → 双通道确认 → 置离线并告警；已恢复 → 清告警状态。"""
     cfg = notify.get_config()
     timeout = cfg.get("offline_timeout", 180)
     now = time.time()
@@ -452,9 +528,22 @@ def _offline_check_once():
         if not d.get("online"):
             continue
         if ts and now - ts > timeout:
+            # 第一道：静默先探活（固件待机会把周期上行节流到几分钟，但应答式上行正常）
+            if _probe_if_silent(mac, d, now):
+                continue
+            # 第二道：探活也没应答 —— 看 HTTP 通不通。通 = 模组/网络在，只是 MQTT 上行没来，
+            # 不是「掉线」，不推告警（避免误报），只记录。
+            ip = _device_ip(mac)
+            if OFFLINE_HTTP_CHECK and _http_reachable(ip):
+                d["online"] = False
+                d["offline_at"] = _now()
+                print(f"[gw] 设备 {mac} 超时 {int(now - ts)}s 未上报，但 HTTP({ip}) 可达 "
+                      f"→ 判定为上行静默（不推送告警）", flush=True)
+                continue
             d["online"] = False
             d["offline_at"] = _now()
-            print(f"[gw] 设备 {mac} 超时 {int(now - ts)}s 未上报 → 判定离线", flush=True)
+            print(f"[gw] 设备 {mac} 超时 {int(now - ts)}s 未上报且探活/HTTP 均不可达 → 判定离线",
+                  flush=True)
             notify.alert_offline(mac, ts, timeout)
         elif notify.is_alerted(mac):
             notify.alert_online(mac)   # 之前告过警、现在又上线了 → 清标记 + 可选恢复通知
@@ -958,11 +1047,32 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    def _serve_static(self, filename, ctype):
+        """静态资源（浏览器标签首图 favicon 等），白名单文件名，防路径穿越。"""
+        p = os.path.join(os.path.dirname(os.path.abspath(__file__)), filename)
+        try:
+            body = open(p, "rb").read()
+        except Exception:
+            return _json_resp(self, {"error": "not found"}, 404)
+        self.send_response(200)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "public, max-age=86400")
+        self.end_headers()
+        self.wfile.write(body)
+
     def do_GET(self):
         path = urllib.parse.urlparse(self.path).path.strip("/")
         seg = path.split("/")
         if path in ("", "ui"):
             return self._serve_ui()
+        # 浏览器标签首图（官方 App logo）：不鉴权，白名单固定文件名
+        if path == "favicon.ico":
+            return self._serve_static("favicon.ico", "image/x-icon")
+        if path == "favicon.png":
+            return self._serve_static("favicon.png", "image/png")
+        if path == "apple-touch-icon.png":
+            return self._serve_static("apple-touch-icon.png", "image/png")
         if path == "api/health":  # 探活公开，不鉴权
             return _json_resp(self, {"mqtt_connected": client.is_connected(), "devices": len(devices)})
         if not _check_auth(self.headers):  # 其余 /api/* 需登录
@@ -1155,6 +1265,8 @@ if __name__ == "__main__":
     _ncfg = notify.get_config()
     print(f"[gw] 推送通知 enabled={_ncfg['enabled']} timeout={_ncfg['offline_timeout']}s "
           f"渠道={[n for n, c in _ncfg['channels'].items() if c.get('enabled')]}", flush=True)
+    print(f"[gw] 静默探活 probe_after={PROBE_AFTER}s cooldown={PROBE_COOLDOWN}s "
+          f"fails={PROBE_FAILS} http_check={OFFLINE_HTTP_CHECK}", flush=True)
 
     httpd = ThreadingHTTPServer((host, port), Handler)
     print(f"[gw] dimo-gateway ready", flush=True)
