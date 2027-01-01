@@ -48,6 +48,7 @@ public class MainActivity extends Activity {
     private TextView tvStatus, tvOnoff, tvMode, tvTempOut, tvTempIn, tvCtrlMsg;
     private Spinner spMode, spTemp;
     private Button btnOn;
+    private Button btnOff;
     private Button btnAdjustTemp;
     private Button btnMute;
     // 设备实时状态（调温按钮可用性 + 当前设定温度）
@@ -161,6 +162,7 @@ public class MainActivity extends Activity {
         spMode = findViewById(R.id.spMode);
         spTemp = findViewById(R.id.spTemp);
         btnOn = findViewById(R.id.btnOn);
+        btnOff = findViewById(R.id.btnOff);
         btnAdjustTemp = findViewById(R.id.btnAdjustTemp);
         btnMute = findViewById(R.id.btnMute);
 
@@ -206,7 +208,7 @@ public class MainActivity extends Activity {
         btnOn.setOnClickListener(v -> powerOn());
         btnAdjustTemp.setOnClickListener(v -> openTempAdjust());
         btnMute.setOnClickListener(v -> toggleMute());
-        findViewById(R.id.btnOff).setOnClickListener(v -> control("{\"onoff\":0}"));
+        btnOff.setOnClickListener(v -> powerOff());
 
         spMode.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
             @Override public void onItemSelected(AdapterView<?> parent, View view, int position, long id) {
@@ -404,6 +406,7 @@ public class MainActivity extends Activity {
                     devTempAir2 = tAir2;
                     devTempOut = tOut;
                     devFunctionAdd = fnAdd;
+                    updatePowerState();
                     updateAdjustBtn();
                     updateMuteBtn();
                     updateNetBadge();
@@ -451,6 +454,15 @@ public class MainActivity extends Activity {
         int temp = lo + (tempPos - 1);
         String field = mode == 1 ? "temp_air" : "temp_air2";
         control("{\"onoff\":1,\"mode\":" + mode + ",\"" + field + "\":" + temp + "}");
+    }
+
+    /** 关机：设备已处于关机态时不下发，只提示 */
+    private void powerOff() {
+        if (devOnoff == 0) {
+            Toast.makeText(this, "设备已关机", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        control("{\"onoff\":0}");
     }
 
     // ---- 调温：开机 + 制冷/制热模式下手动设定水温，立即下发 ----
@@ -594,6 +606,9 @@ public class MainActivity extends Activity {
         boolean ready = tempPos > 0;   // 0 = 占位「选择水温」
         btnOn.setEnabled(ready);
         btnOn.setAlpha(ready ? 1.0f : 0.5f);
+        // 已关机时关机键置灰，且不再下发指令；仍保留点击回调以便给出「已关机」提示，
+        // 故这里只调 alpha 不用 setEnabled(false)（禁用会吞掉点击事件）
+        btnOff.setAlpha(devOnoff == 0 ? 0.5f : 1.0f);
     }
 
     // ---- 定时任务 ----

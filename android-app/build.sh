@@ -25,7 +25,7 @@ echo "== 2. aapt2 link 生成 R.java + 基础 APK =="
   --manifest "$SRC/AndroidManifest.xml" \
   --java "$OUT/classes" \
   --min-sdk-version 24 --target-sdk-version 34 \
-  --version-code 15 --version-name 1.0.14 \
+  --version-code 16 --version-name 1.0.15 \
   "$OUT/res/res.zip"
 
 echo "== 3. javac 编译 Java =="

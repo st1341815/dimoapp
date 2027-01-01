@@ -10,7 +10,7 @@
 
 | 内容 | 位置 |
 |------|------|
-| Android 客户端 APK | [Releases](https://github.com/st1341815/dimoapp/releases/latest) — `dimo-app-v1.0.14.apk` |
+| Android 客户端 APK | [Releases](https://github.com/st1341815/dimoapp/releases/latest) — `dimo-app-v1.0.15.apk` |
 | 网关源码 | 本仓库 `gateway/` |
 | 客户端源码 | 本仓库 `android-app/` |
 
@@ -63,6 +63,17 @@
 
 **触发**：设备最后一次任意上行（心跳 / 状态 / 参数表 / 主机参数）距今超过
 `offline_timeout`（默认 180 秒）即判定掉线 → 推送；恢复在线时可选补发恢复通知。
+
+**静默探活（防误报）**：设备固件在待机时会把周期上行节流到几分钟一次（实测静默 70~390 秒），
+但应答式上行仍然即时返回。所以「N 秒没有任何上行」不等于掉线：超时后先用一条无害下行
+（`functionadd`，无副作用）探一次，设备只要应答就刷新 `last_seen_ts`；
+连续 `DIMO_PROBE_FAILS`（默认 2）次探活都无应答才继续走向离线判定。
+
+**HTTP 可达性兜底**：探活也失败时，再 TCP 探设备的 80 端口（`DIMO_OFFLINE_HTTP_CHECK`，默认开）。
+可达 = 模组和网络都在，只是 MQTT 上行没来 —— 这种情况只打日志、**不推送告警**，避免误报。
+
+相关环境变量：`DIMO_PROBE_AFTER`（默认 60，静默多久开始探活）、`DIMO_PROBE_COOLDOWN`（默认 30，
+两次探活最小间隔）、`DIMO_PROBE_FAILS`（默认 2）、`DIMO_OFFLINE_HTTP_CHECK`（默认 1）。
 
 **消息内容**：设备标识（MAC）、状态、最后在线时间、掉线时间、判定说明（超时秒数）、网关主机名、处理建议。
 
